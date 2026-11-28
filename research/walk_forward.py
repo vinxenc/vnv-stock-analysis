@@ -3,9 +3,8 @@ TabICL backtest (Phase 2 step 5). The rules are in docs/plans/phase-3-logistic-r
 
 Monthly test folds, an expanding training window, a gap of HORIZON sessions before each test month, and the hold-out
 (from HOLDOUT_START) never used: `walk_forward` stops HORIZON sessions before it, so no label reads a hold-out bar
-either. The one look per label is step 4's (`split` with
-HOLDOUT_START), not written yet. Every metric is reported on two populations: the whole universe and the
-candidates (score >= MIN_SCORE).
+either. `holdout` is the one look of "Decisions", run on purpose, never by the walk-forward. Every metric is reported
+on two populations: the whole universe and the candidates (score >= MIN_SCORE).
 """
 
 import sys
@@ -65,6 +64,12 @@ def walk_forward(df: pd.DataFrame, fit_predict: FitPredict) -> pd.DataFrame:
     months = pd.period_range(first, (HOLDOUT_START - pd.Timedelta(days=1)).to_period("M"), freq="M")
     folds = [_predict(*split(df, m.start_time, (m + 1).start_time), fit_predict).assign(month=str(m)) for m in months]
     return pd.concat(folds, ignore_index=True)
+
+
+def holdout(df: pd.DataFrame, fit_predict: FitPredict) -> pd.DataFrame:
+    """The one look: trained on every row whose label ends before HOLDOUT_START, tested on every session from it."""
+    train, test = split(df, HOLDOUT_START, pd.Timestamp.max)
+    return _predict(train, test, fit_predict).assign(month=test["date"].dt.to_period("M").astype(str))
 
 
 def auc(pred: pd.Series, label: pd.Series) -> float:
