@@ -112,7 +112,7 @@ Every new job follows the existing pattern: `environment: production` when it ne
 
 ## Scoring design (buy side, trend / breakout profile)
 
-The score is a **screening score**, not a buy recommendation. Every number below that is a threshold or a weight is a **placeholder** to be tuned once the real distribution is visible. A pullback / oversold-bounce profile would be a separate table later.
+The score is a **screening score**, not a buy recommendation. Every number below that is a threshold or a weight is a **placeholder** to be tuned once the real distribution is visible. A pullback / oversold-bounce profile would be a separate table later. **Pending Phase 3 step 5 (a)** (branch `phase-3/step-5a-scoring`, merged only if it passes its one hold-out look): #6, #14, #15, #16, #18, #23 and #24 are flipped (`share = 1 − share`), since the logistic model found each of them backwards in every fold; the table below shows the original direction.
 
 ### Mechanics
 

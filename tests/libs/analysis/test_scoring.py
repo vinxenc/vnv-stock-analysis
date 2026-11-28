@@ -94,7 +94,7 @@ def test_score_indicators() -> None:
     assert results[1].points == pytest.approx(1.5)
     assert results[1].raw == {"close_vs_sma20": 0.015}
     assert results[3].points == 4
-    assert results[6].points == pytest.approx(4.0)  # 5 x 0.8, higher is better
+    assert results[6].points == pytest.approx(1.0)  # 5 x (1 - 0.8): flipped, a lower 20-session return is better
     assert results[6].raw == {"return_20": 0.2, "percentile": 0.8}
     assert results[20].points == pytest.approx(2.25)  # 3 x (1 - 0.25): lower volatility is better
     assert results[19].points == pytest.approx(2.0)
@@ -154,6 +154,17 @@ def test_reversal_indicators_count_only_while_sma50_is_not_falling() -> None:
 
 def test_gate_does_not_touch_the_trendline_and_an_unavailable_reversal_stays_unavailable() -> None:
     results = by_id(full_raw(r4=-0.01, r24=Detection(1.0, {"touches": 3}), r22=None))
-    assert results[24].status == IndicatorStatus.SCORED and results[24].points == 4  # #24 is not gated
+    assert results[24].status == IndicatorStatus.SCORED and results[24].points == 0  # not gated; flipped, 4 x (1 - 1)
     assert results[24].raw == {"trendline_breakout": 1.0, "touches": 3}
     assert results[22].status == IndicatorStatus.UNAVAILABLE  # too few rows beats a closed gate
+
+
+def test_a_flipped_row_rewards_the_opposite_and_keeps_its_gate() -> None:
+    """Phase 3 step 5 (a): the 7 rows the logistic model found backwards, nothing else."""
+    assert [indicator.id for indicator in INDICATORS if indicator.flipped] == [6, 14, 15, 16, 18, 23, 24]
+    assert sum(indicator.max_points for indicator in INDICATORS if indicator.flipped) == 30
+    results = by_id(full_raw(r4=0.01, r15=0.9, r18=0.0, r23=0.0))
+    assert results[15].points == 0  # closing at the top of the range: full points before, none now
+    assert results[18].points == 4 and results[23].points == 5  # no higher lows, no candle pattern: full points
+    assert by_id(full_raw(r4=-0.01, r23=0.0))[23].status == IndicatorStatus.GATE_CLOSED  # still only in an uptrend
+    assert all(row["flipped"] == (row["id"] in (6, 14, 15, 16, 18, 23, 24)) for row in scoring.metadata()["weights"])

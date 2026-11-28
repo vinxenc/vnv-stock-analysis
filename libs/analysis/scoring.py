@@ -1,7 +1,9 @@
 """The scoring table: one row per indicator (id, theme, maximum, minimum rows, raw feature, curve).
 
 Changing a weight or a threshold edits one row. Features live in `features.py`, gates and flags in `gates.py`.
-Every number here is a placeholder to be tuned once the real score distribution is visible.
+Every number here is a placeholder to be tuned once the real score distribution is visible. `flipped` rows reward the
+opposite of their curve: Phase 3 step 5 (a) (docs/plans/phase-3-logistic-regression-score.md) found that direction in
+every fold of the logistic model.
 """
 
 from collections.abc import Callable
@@ -45,6 +47,7 @@ class Indicator:
     curve: Curve = ramp(0, 1)
     rank: Literal["high", "low"] | None = None  # ranked across the shortlist instead of using the curve
     uptrend_only: bool = False  # counts only while SMA50 is not falling (gate on #4)
+    flipped: bool = False  # share = 1 - share: Phase 3 step 5 (a) found the opposite of what the curve rewards
 
 
 def metadata() -> dict:
@@ -52,7 +55,14 @@ def metadata() -> dict:
     say which weights produced it. The curves' thresholds are closures and are not included."""
     return {
         "weights": [
-            {"id": i.id, "theme": i.theme, "name": i.raw_name, "max_points": i.max_points, "min_rows": i.min_rows}
+            {
+                "id": i.id,
+                "theme": i.theme,
+                "name": i.raw_name,
+                "max_points": i.max_points,
+                "min_rows": i.min_rows,
+                "flipped": i.flipped,
+            }
             for i in INDICATORS
         ]
     }
@@ -69,7 +79,16 @@ INDICATORS = [
     Indicator(3, Theme.TREND, 4, 50, "sma20_above_sma50", features.sma_short_above_long),
     Indicator(4, Theme.TREND, 5, 60, "sma50_change", features.sma_change, ramp(0, 0.02)),
     Indicator(5, Theme.TREND, 6, 200, "close_vs_sma200", partial(features.close_vs_sma, window=200), ramp(0, 0.10)),
-    Indicator(6, Theme.MOMENTUM, 5, 21, "return_20", pure(partial(features.period_return, sessions=20)), rank="high"),
+    Indicator(
+        6,
+        Theme.MOMENTUM,
+        5,
+        21,
+        "return_20",
+        pure(partial(features.period_return, sessions=20)),
+        rank="high",
+        flipped=True,
+    ),
     Indicator(7, Theme.MOMENTUM, 4, 61, "return_60", pure(partial(features.period_return, sessions=60)), rank="high"),
     Indicator(8, Theme.MOMENTUM, 2, 45, "rsi14", features.rsi_value, trapezoid(40, 55, 70, 85)),
     Indicator(9, Theme.MOMENTUM, 4, 70, "ppo_histogram", features.ppo_histogram_now, ramp(0, 0.005)),
@@ -77,17 +96,28 @@ INDICATORS = [
     Indicator(11, Theme.MOMENTUM, 2, 70, "sessions_since_cross", features.ppo_cross_age, ramp(6, 1)),
     Indicator(12, Theme.MONEY_FLOW, 8, 21, "volume_vs_average", pure(features.up_day_volume_ratio), ramp(1, 2)),
     Indicator(13, Theme.MONEY_FLOW, 7, 21, "up_down_volume_ratio", pure(features.up_down_volume_ratio), ramp(1, 2)),
-    Indicator(14, Theme.MONEY_FLOW, 5, 21, "turnover_ratio", pure(features.turnover_ratio), ramp(1, 1.5)),
-    Indicator(15, Theme.MONEY_FLOW, 5, 1, "close_location", pure(features.close_location), ramp(0.5, 0.9)),
-    Indicator(16, Theme.POSITION, 2, 21, "close_vs_prior_high", pure(features.close_vs_prior_high), ramp(0.93, 1)),
+    Indicator(14, Theme.MONEY_FLOW, 5, 21, "turnover_ratio", pure(features.turnover_ratio), ramp(1, 1.5), flipped=True),
+    Indicator(
+        15, Theme.MONEY_FLOW, 5, 1, "close_location", pure(features.close_location), ramp(0.5, 0.9), flipped=True
+    ),
+    Indicator(
+        16,
+        Theme.POSITION,
+        2,
+        21,
+        "close_vs_prior_high",
+        pure(features.close_vs_prior_high),
+        ramp(0.93, 1),
+        flipped=True,
+    ),
     Indicator(17, Theme.POSITION, 2, 250, "close_vs_250_high", pure(features.close_vs_high), ramp(0.75, 0.95)),
-    Indicator(18, Theme.POSITION, 4, 20, "higher_lows", pure(features.higher_lows), ramp(0, 0.03)),
+    Indicator(18, Theme.POSITION, 4, 20, "higher_lows", pure(features.higher_lows), ramp(0, 0.03), flipped=True),
     Indicator(19, Theme.RISK, 4, 20, "close_vs_sma20", partial(features.close_vs_sma, window=20), ramp(0.18, 0.08)),
     Indicator(20, Theme.RISK, 3, 21, "return_volatility", features.return_volatility, rank="low"),
     Indicator(21, Theme.RISK, 3, 21, "no_distribution_day", pure(features.no_distribution_day)),
     Indicator(22, Theme.REVERSAL, 5, 60, "rsi_divergence", patterns.rsi_divergence, uptrend_only=True),
-    Indicator(23, Theme.REVERSAL, 5, 60, "candle_pattern", patterns.candle_pattern, uptrend_only=True),
-    Indicator(24, Theme.POSITION, 4, 70, "trendline_breakout", patterns.trendline_breakout),
+    Indicator(23, Theme.REVERSAL, 5, 60, "candle_pattern", patterns.candle_pattern, uptrend_only=True, flipped=True),
+    Indicator(24, Theme.POSITION, 4, 70, "trendline_breakout", patterns.trendline_breakout, flipped=True),
 ]
 assert sum(indicator.max_points for indicator in INDICATORS) == 100
 SMA50_CHANGE = 4  # the raw value the uptrend gate reads
@@ -149,5 +179,7 @@ def score_indicators(raw: dict[int, Raw], ranks: dict[int, float]) -> list[Indic
                 rank = ranks[indicator.id]
                 facts["percentile"] = rank
                 share = rank if indicator.rank == "high" else 1 - rank
+            if indicator.flipped:
+                share = 1 - share
             results.append(_result(indicator, IndicatorStatus.SCORED, indicator.max_points * share, facts))
     return results
