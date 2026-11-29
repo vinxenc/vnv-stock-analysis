@@ -15,7 +15,7 @@ vn_stock_prices → Qlib data → RD-Agent (Linux machine) → candidate factors
 
 - **Too little history.** `vn_stock_prices` starts on 2025-01-02 (about 1.8 years). An agent that tries hundreds of factors on that will find some that look good by chance; the published "about 2× annual return for under 10 USD" was measured on many years of Chinese A-shares, as reported by the authors.
 - **No benchmark index** (VNINDEX) in the database.
-- **No learned baseline yet.** If a logistic regression (or Qlib's LightGBM) on known indicators finds nothing, an agent will mostly find noise.
+- **The learned baseline found nothing** (Phase 3, no-go on 2026-11-28; TabICL too, 2026-11-29): with logistic regression and LightGBM finding no signal in known indicators on this history, an agent will mostly find noise.
 
 ## Requirements (from the RD-Agent README, 2026-11)
 
@@ -26,7 +26,7 @@ vn_stock_prices → Qlib data → RD-Agent (Linux machine) → candidate factors
 ## Step 0. Prerequisites (gate)
 
 - [ ] History backfilled to several years (for example from 2015) for the HOSE symbols, plus VNINDEX, through a new history fetcher and a seed migration (the daily sync only fetches the latest bar).
-- [ ] The logistic regression plan has reached its step 3 result (go or no-go), so there is a number to beat.
+- [x] The logistic regression plan has reached its step 3 result (go or no-go), so there is a number to beat: no-go (2026-11-28), its numbers in Phase 3 "Results".
 - [ ] The user agrees on an LLM budget per run and a provider.
 
 ## Step 1. Qlib data and a non-LLM baseline

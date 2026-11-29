@@ -1,6 +1,6 @@
 # Phase 4 — Forecasting foundation models (Kronos, Chronos-2, TiRex-2): results and reference
 
-Status: **reference** (2026-11-14). Since 2026-11-29 (user) Chronos-2, TiRex-2 and Kronos-base run as experimental deciders in Phase 2 step 5b, despite the conclusions below; Kronos's `model/` is vendored for it. Zero-shot backtests done; none is good enough to enter the score. TiRex-2 is the only candidate worth a forward test, not started (where it runs is undecided). **The research code below (`research/kronos_backtest.py`, `research/online_correction.py`, the vendored `research/kronos/`, the dependency group `kronos`) was not committed**: this file keeps its design and results; rebuild it from the description if a model is revisited. Related: [phase-3-logistic-regression-score.md](phase-3-logistic-regression-score.md), [phase-5-rd-agent.md](phase-5-rd-agent.md).
+Status: **reference** (2026-11-14). Since 2026-11-29 (user) Chronos-2, TiRex-2 and Kronos-base run as experimental deciders in Phase 2 step 5b, despite the conclusions below; Kronos's `model/` is vendored for it. Zero-shot backtests done; none is good enough to enter the score. TiRex-2 was the only candidate worth a forward test; it has one since 2026-11-29, as a decider (below). **The research code below (`research/kronos_backtest.py`, `research/online_correction.py`, the vendored `research/kronos/`, the dependency group `kronos`) was not committed**: this file keeps its design and results; rebuild it from the description if a model is revisited. Related: [phase-3-logistic-regression-score.md](phase-3-logistic-regression-score.md), [phase-5-rd-agent.md](phase-5-rd-agent.md).
 
 ## The models
 
@@ -92,8 +92,8 @@ Options weighed on 2026-11-14:
 - GitHub Actions + a table `vn_stock_<thing>` (automatic and durable; needs a migration, torch CPU on the runner, tests at 95%).
 - A local script writing a CSV (about 30 minutes of work, no pipeline change; needs a daily manual run after a local sync).
 
-- [ ] Decide where it runs and the universe (VN30 matches the backtest).
-- [ ] Every forecast is stored **before** its outcome exists, with the time it was recorded, and never edited.
+- [x] Decide where it runs and the universe: since 2026-11-29 TiRex-2 is a decider (Phase 2 step 5b), on GitHub Actions, on the day's candidates (not VN30), its answers in `vn_stock_decisions`.
+- [x] Every forecast is stored **before** its outcome exists, with the time it was recorded (`created_at`); a re-run of the same session upserts it (Phase 2 "Decisions").
 - [ ] After about 3 months (about 60 sessions, 12 non-overlapping 5-session periods): rank IC, non-overlapping t-stat, MAE vs the random walk, same metrics as above.
 - [ ] Go only if the non-overlapping t-stat ≥ 2 and MAE ≤ random walk.
 
