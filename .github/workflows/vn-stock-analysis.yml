@@ -265,11 +265,10 @@ jobs:
           failure-message: Pipeline failed, can not get or store the LLM decisions
 
   # Jev (TypeSafe's decision model, through OpenRouter's Decisions API, the LLM decider's key) answers buy or skip
-  # for each candidate, after the LLM decider whatever it did: one decider failing never blocks the next.
+  # for each candidate, in parallel with the LLM decider: neither waits for, or is blocked by, the other.
   vn_stock_jev_decision:
     name: vn stock jev decision
-    needs: [vn_stock_decision_filter, vn_stock_llm_decision]
-    if: always() && needs.vn_stock_decision_filter.result == 'success'
+    needs: vn_stock_decision_filter  # skipped with it
     runs-on: ubuntu-latest
     timeout-minutes: 45  # one API call per candidate, 8 at a time, 5 minutes at most each; not measured yet on a real day
     environment: production  # DATABASE_URL and OPENROUTER_API_KEY are environment secrets; limited to master
