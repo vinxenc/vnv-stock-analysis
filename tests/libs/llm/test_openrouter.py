@@ -5,7 +5,7 @@ import pytest
 
 from libs.decision.llm import Answer
 from libs.llm import Completion, LLMError, LLMProvider, OpenRouter
-from libs.llm.openrouter import MAX_RETRY_WAIT, RETRY_WAIT, TIMEOUT, URL
+from libs.llm.openrouter import DECISIONS_URL, MAX_RETRY_WAIT, RETRY_WAIT, TIMEOUT, URL
 
 MODEL = "anthropic/claude-opus-5.5"
 GOOD = '{"decision": "buy", "probability": 0.62, "reason": "Xu hướng tăng."}'
@@ -236,3 +236,21 @@ def test_a_body_that_keeps_trickling_in_is_cut_off_at_the_deadline(
         ask()
     assert len(calls) == 2  # retried once, like any timeout
     assert all(call["stream"] and call["timeout"] == TIMEOUT for call in calls)
+
+
+def test_decide_posts_to_the_decisions_api(calls: Calls) -> None:
+    answer = {"model": "typesafe/jev-1.14-20261014", "answers": {"target": {"type": "choice"}}}
+    calls.responses.append(FakeResponse(200, answer))
+    questions = {"target": {"type": "choice", "criteria": {"buy": "yes", "skip": "no"}}}
+    assert OpenRouter("key").decide("typesafe/jev-1.14", {"session": "2026-11-27"}, questions) == answer
+    assert calls[0]["url"] == DECISIONS_URL
+    assert calls[0]["headers"] == {"Authorization": "Bearer key"}
+    state = {"session": "2026-11-27"}
+    assert calls[0]["json"] == {"model": "typesafe/jev-1.14", "state": state, "questions": questions}
+
+
+def test_decide_retries_and_reports_like_complete(calls: Calls) -> None:
+    calls.responses += [FakeResponse(429, error_body(429, "Rate limit exceeded")), FakeResponse(402, error_body(402))]
+    with pytest.raises(LLMError, match="HTTP 402"):
+        OpenRouter("key").decide("typesafe/jev-1.14", {}, {})
+    assert [call["url"] for call in calls] == [DECISIONS_URL, DECISIONS_URL]

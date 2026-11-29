@@ -36,10 +36,11 @@ status is `unavailable` has no value: say so if it matters, never guess it."""
 logger = LogxideLogger("llm_decider")
 
 
-class Answer(Model):
+class Probability(Model):
+    """Buy or skip with the probability of buy: what every API decider answers."""
+
     decision: Verdict
     probability: float
-    reason: str
 
     @field_validator("probability")
     @classmethod
@@ -50,8 +51,13 @@ class Answer(Model):
         return value
 
 
+class Answer(Probability):
+    reason: str
+
+
 class LlmDecider(BaseDecider):
     kind = Decider.LLM
+    prompt_version = PROMPT_VERSION
 
     def __init__(self, provider: LLMProvider, model: str, log: Logger = logger) -> None:
         """`model` is the id as the provider names it (`anthropic/claude-opus-5.5` on OpenRouter). It is also the
@@ -85,7 +91,7 @@ class LlmDecider(BaseDecider):
             candidate.symbol: Decision(
                 **completion.answer.model_dump(),
                 input={
-                    "prompt_version": PROMPT_VERSION,
+                    "prompt_version": self.prompt_version,
                     "provider": self.provider.name,
                     "answered_by": completion.model,
                     **question,

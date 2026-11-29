@@ -1,6 +1,6 @@
 # Phase 2 — Buy / skip decision per symbol (Claude, Jev, TabICL) and a Telegram channel
 
-Status: **in progress** (2026-11-14; first draft 2026-10-28 was a market summary, replaced). Step 1 is done (#28); in step 2 the filter job is done (#29); the LLM pipeline exists as a happy case (2026-11-16: `vn_stock_llm_decision` with the `BaseDecider` and `LLMProvider` interfaces, Claude through OpenRouter, see "Decisions"); the rest of step 2 (`is_latest_session`, the generic decide script) is dropped (user, 2026-11-17), so step 2 is done; step 6 is built (2026-11-17), its job is wired in step 8; steps 4, 5 and 7 to 9 are not started. Comes after [phase-1-sql-screens.md](phase-1-sql-screens.md), which has run green on GitHub since 2026-11-11. Work through the checklist below in order: one step = one PR. **Open review findings in [review-debt.md](review-debt.md): read them before starting a step.** The TabICL step needs the feature panel of [phase-3-logistic-regression-score.md](phase-3-logistic-regression-score.md) step 1.
+Status: **in progress** (2026-11-14; first draft 2026-10-28 was a market summary, replaced). Step 1 is done (#28); in step 2 the filter job is done (#29); the LLM pipeline exists as a happy case (2026-11-16: `vn_stock_llm_decision` with the `BaseDecider` and `LLMProvider` interfaces, Claude through OpenRouter, see "Decisions"); the rest of step 2 (`is_latest_session`, the generic decide script) is dropped (user, 2026-11-17), so step 2 is done; step 6 is built (2026-11-17), its job is wired in step 8; step 3 is done (2026-11-29) except its live test; step 4 is built (2026-11-29: Jev through OpenRouter's Decisions API, with the same key), its live test and first production run to come; steps 5 and 7 to 9 are not started. Comes after [phase-1-sql-screens.md](phase-1-sql-screens.md), which has run green on GitHub since 2026-11-11. Work through the checklist below in order: one step = one PR. The TabICL step needs the feature panel of [phase-3-logistic-regression-score.md](phase-3-logistic-regression-score.md) step 1.
 
 ## Goal
 
@@ -19,7 +19,7 @@ The decisions are the system's output for the user to screen with; the user deci
 ## Prerequisites
 
 - [x] Phase 1 has run reliably for a few days (green runs on 2026-11-11, 12 and 13; the one cron failure, 11-12, was a false alarm: GitHub started the run after midnight VN).
-- [ ] Accounts and keys, created by the user and never seen by Claude: an OpenRouter API key (the LLM provider, see "Decisions"), TypeSafe (or reseller) key for Jev, a Telegram bot (BotFather) and the channel it posts to (bot added as admin), its chat id. The OpenRouter key is done (2026-11-16); Jev and Telegram are not yet.
+- [ ] Accounts and keys, created by the user and never seen by Claude: an OpenRouter API key (the LLM provider, see "Decisions"), a Telegram bot (BotFather) and the channel it posts to (bot added as admin), its chat id. The OpenRouter key is done (2026-11-16) and also serves Jev (user, 2026-11-29: Jev is reached through OpenRouter, so it needs no key of its own); Telegram is not yet.
 - [x] For TabICL only: Phase 3 step 1 (`libs/decision/panel.py`) is built (2026-11-26; on production on 2026-11-27 the look-ahead check found 46 differences and exited 1, every one explained by two bars re-stored after the live run, see Phase 3 step 1). Steps 2 and 3 of Phase 3 are needed too (review-debt item 8): the walk-forward helper and the results TabICL is compared with, done on 2026-11-28 (#41, #42).
 
 ## Decisions and open items
@@ -67,7 +67,7 @@ Decided while writing this plan (change if wrong):
 
 Open questions (each blocks the step named):
 1. Claude model (`$LLM_MODEL`, the `LLM_MODEL` variable of the `production` environment, `anthropic/claude-opus-5.5` through OpenRouter to start with), its reasoning effort, language of Claude's reason (Vietnamese?). (step 3)
-2. Jev endpoint: TypeSafe's own API or a reseller (OpenRouter, AI/ML API); the sources disagree on the URL. (step 4)
+2. ~~Jev endpoint~~ Answered (user, 2026-11-29): OpenRouter's Decisions API, `POST https://openrouter.ai/api/alpha/decisions` (alpha: the shape may change), with `$OPENROUTER_API_KEY`; model `typesafe/jev-1.14`, pinned in `libs/decision/jev.py`. (step 4)
 3. TabICL version (v2 by default) and the context size (all labelled rows, or the last K sessions), from the time measured on the runner. (step 5)
 4. Message language and layout in Telegram (one line per symbol by default). (step 7)
 5. Daily cost ceiling, the final `MIN_SCORE` (40 to start) and whether to cap the symbols per day, since the number of candidates now varies with the market. (step 9)
@@ -97,17 +97,17 @@ Done. The rest of this step (`is_latest_session`, a generic `scripts/vn_stock_de
 - [x] `scripts/vn_stock_llm_decision.py`: `read_input` → no symbol: exit 0 → the decider (`LlmDecider` on `OpenRouter` by default; the script itself only knows `BaseDecider`) → upsert the answers on (`date`, `symbol`, `model_name`). Job summary and log: counts and token totals only.
 - [x] Tests: the decider with a fake provider (a good answer, a failing provider), the OpenRouter provider with a mocked HTTP call (a good answer, a malformed one, a probability out of range, an empty answer, an error body with HTTP 200, an HTTP error, one retry).
 - [ ] One live test (`pytest -m live`) exists for one symbol; not run yet (it needs the user's key).
-- [ ] **Manual run** against the local database with the user's key (in the shell only): read the answers, adjust the prompt.
-- [ ] Done when: tests pass and a manual run stores one row per candidate.
+- [x] **Manual run** against the local database with the user's key (in the shell only): read the answers, adjust the prompt. Ticked by the user on 2026-11-29: the `vn_stock_llm_decision` job on production stands for it, since its run of 2026-11-16 stored a row for each of the 21 candidates (every one `skip`, probabilities 0.24 to 0.33). The prompt is not adjusted; the buy threshold of step 9 answers that run.
+- [x] Done when: tests pass and a manual run stores one row per candidate.
 
 ### 4. Jev decider
 
-- [ ] Answer open question 2 from the official docs.
-- [ ] `JevDecider`: the same JSON as state, one typed question "will the close 5 sessions after `t` be ≥ 3% above the close of `t`?" with options `buy` / `skip`; `probability` = Jev's probability of `buy`.
-- [ ] Tests with a mocked HTTP client: a good answer, a malformed one, an API error.
-- [ ] Manual run with the user's key.
-- [ ] Replace the placeholder step of the `vn_stock_decide_decision_model` job (step 8) with the real run: its own script, like `scripts/vn_stock_llm_decision.py`, and the Jev key as a secret.
-- [ ] Done when: tests pass, a manual run stores one row per candidate, and the `decision_model` job stores them instead of echoing.
+- [x] Answer open question 2 from the official docs: OpenRouter's Decisions API (`docs/guides/features/decisions`), with the LLM decider's key (user, 2026-11-29). The body is `model`, `state` (a string, an object or an array) and `questions`, an object keyed by question id; a `choice` question answers `{"type": "choice", "choice": <key>, "probabilities": {<key>: p, ...}, "confidence"}`, a declined one `{"type": "refusal"}`; the response's `model` is the dated id that answered (`typesafe/jev-1.14-20261014`), `usage` has `input_tokens` and `output_tokens` (output is free for Jev).
+- [x] `JevDecider` (`libs/decision/jev.py`): the same JSON as state (`{"session", "candidate"}`, the LLM decider's user message), one typed question "will the close 5 sessions after `t` be ≥ 3% above the close of `t`?" with options `buy` / `skip` (`QUESTIONS`, `QUESTION_VERSION` in `input`); `probability` = Jev's probability of `buy`, `decision` = Jev's `choice`; no `reason`. It reuses `LlmDecider`'s loop (8 calls at a time, all or nothing, token totals in the log) and `OpenRouter`'s HTTP, errors and one retry (`OpenRouter.decide`). A refusal or an answer of another shape fails the run without quoting it.
+- [x] Tests with a mocked HTTP client: a good answer, a malformed one, an API error (`tests/libs/decision/test_jev.py`, `tests/libs/llm/test_openrouter.py`).
+- [ ] One live test (`tests/libs/decision/test_jev_live.py`, `pytest -m live`), run by the user with the key: it also checks the wire format above, which only the docs gave.
+- [x] Its own job `vn_stock_jev_decision` (there was no placeholder: the LLM job was built without one), `needs: [vn_stock_decision_filter, vn_stock_llm_decision]`, `if: always() && needs.vn_stock_decision_filter.result == 'success'`, `DATABASE_URL` and `OPENROUTER_API_KEY`, in the `notification` `needs`; its script `scripts/vn_stock_jev_decision.py` is `vn_stock_llm_decision`'s `main` with `JevDecider`.
+- [ ] Done when: tests pass, the live test passes, and the first production run stores one row per candidate under `decision_model`.
 
 ### 5. TabICL decider
 
@@ -158,13 +158,13 @@ Done. The rest of this step (`is_latest_session`, a generic `scripts/vn_stock_de
 - [ ] All end with the `pipeline-state` action and go into their workflow's `notification` `needs`.
 - [x] Job `vn_stock_llm_decision` (2026-11-16, the happy case of `vn_stock_decide_llm`): `needs: vn_stock_decision_filter`, downloads the input artifact, `environment: production`, `DATABASE_URL` and `OPENROUTER_API_KEY`, `LLM_MODEL` from the environment's variable of that name, in the `notification` `needs`.
 - [x] The user adds the variable `LLM_MODEL` (any OpenRouter model id; `anthropic/claude-opus-5.5` is only an example) to the `production` environment: without it `vn_stock_llm_decision` fails at its first step. Done 2026-11-16.
-- [ ] The user adds the four new secrets to the `production` environment (`OPENROUTER_API_KEY`, the Jev key, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`; `DATABASE_URL` is already there). `OPENROUTER_API_KEY` is needed before `vn_stock_llm_decision` is merged: without it the job fails on every run with a candidate. `OPENROUTER_API_KEY` is there (2026-11-16); the Jev and Telegram secrets are not yet.
+- [ ] The user adds the new secrets to the `production` environment (`OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`; `DATABASE_URL` is already there; Jev uses `OPENROUTER_API_KEY`, user, 2026-11-29). `OPENROUTER_API_KEY` is needed before `vn_stock_llm_decision` is merged: without it the job fails on every run with a candidate. `OPENROUTER_API_KEY` is there (2026-11-16); the Jev and Telegram secrets are not yet.
 - [ ] README: files table and job list.
 - [ ] Done when: a real `workflow_dispatch` run stores one row per candidate (Claude's only; Jev's too once step 4 replaces the `decision_model` placeholder, TabICL's too once step 5 replaces the `tabular` one), the channel gets the message, and a wrong OpenRouter key fails only `vn_stock_decide_llm` while the two placeholder jobs still run and the message still arrives with Claude's column empty; then, after the key is fixed, "Re-run failed jobs" on that run fills Claude's rows from the same input artifact and resends the message; a day with a failed `vn_stock_analyze` sends no message; a day where nobody scores 40 or more stores nothing and sends nothing.
 
 ### 9. Measure, then adjust
 
-**Gate** ([review-debt.md](review-debt.md)): this step starts only once items 2, 3 and 8 are settled (item 1 is in the text below since #33): the deciders must be compared on the same population, with a bar that fits `hit_3pct_5`, and TabICL's prerequisites must be decided. The threshold reminder below records a question to answer when the step starts; writing it down did not start the step.
+**Gate** (the plan review of 2026-11-14, every item closed by 2026-11-29): this step needed review-debt items 2, 3 and 8 settled first, and they are (item 1 is in the text below since #33): the deciders are compared on the same population, with a bar that fits `hit_3pct_5`, and TabICL's prerequisites are decided. The threshold reminder below records a question to answer when the step starts; writing it down did not start the step.
 
 - [ ] After about 20 sessions with outcomes, one SQL report per decider, **as a sanity check only** (review-debt item 1): 20 sessions of overlapping 5-session labels on correlated symbols are about 4 independent periods, not hundreds of observations. Nothing is adjusted or dropped before about 60 sessions. The unit is the session: per session, the hit rate of `buy` minus that session's base rate, with a t-statistic on non-overlapping sessions (every fifth one).
   - [ ] Hit rate of `buy` against the **base rate** (the share of all decided rows that reached +3%, whatever the decision). A decider is only useful if its buys beat the base rate.

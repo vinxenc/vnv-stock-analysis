@@ -9,6 +9,7 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 from .base import Completion, LLMError, LLMProvider
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
+DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"  # decision models such as Jev: alpha, the shape may change
 TIMEOUT = 300  # seconds for one answer, from the request to its last byte: a reasoning model can take minutes
 MAX_TOKENS = 16000  # reasoning included; an answer cut off here fails the schema
 NO_ANSWER = {"error", "content_filter", "length"}  # finish reasons whose content is not an answer
@@ -87,19 +88,25 @@ class OpenRouter(LLMProvider):
             answer, body.get("model", model), usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
         )
 
+    def decide(self, model: str, state: object, questions: dict) -> dict:
+        """One call of OpenRouter's Decisions API, for a decision model (TypeSafe's Jev): the response's JSON object,
+        with `answers` keyed like `questions`, the dated `model` that answered and `usage`. The caller reads the
+        answers; errors and the one retry are those of `complete`."""
+        return self._post({"model": model, "state": state, "questions": questions}, DECISIONS_URL)
+
     @retry(
         retry=retry_if_exception_type(TransientLLMError),
         stop=stop_after_attempt(2),
         wait=wait_exception(lambda error: error.retry_after),
         reraise=True,
     )
-    def _post(self, payload: dict) -> dict:
+    def _post(self, payload: dict, url: str = URL) -> dict:
         """The JSON object of a successful call. An error is an HTTP status or an `error` object in the body, which
         OpenRouter also sends with HTTP 200 (an upstream failure): both are read the same way."""
         deadline = time.monotonic() + TIMEOUT
         headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
-            with niquests.post(URL, headers=headers, json=payload, timeout=TIMEOUT, stream=True) as response:
+            with niquests.post(url, headers=headers, json=payload, timeout=TIMEOUT, stream=True) as response:
                 # `timeout` only bounds the wait for the next bytes, so a body that keeps trickling in would never
                 # end: it is read in chunks and cut off at the deadline
                 chunks = []
