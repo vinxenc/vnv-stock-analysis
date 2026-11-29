@@ -228,6 +228,8 @@ jobs:
           success-message: Picked the candidates for the deciders
           failure-message: Pipeline failed, can not pick the candidates for the deciders
 
+  # Every decider job needs vn_stock_decision_filter and nothing else, so the deciders run in parallel; a new one
+  # follows the same rule (docs/plans/phase-2-llm-decision.md, "Decisions").
   # The LLM decider (Claude through OpenRouter) answers buy or skip for each candidate; the answers go to
   # vn_stock_decisions only (the repository is public).
   # Happy case first (docs/plans/phase-2-llm-decision.md, "Decisions"): no newest-session guard yet, and one failed
