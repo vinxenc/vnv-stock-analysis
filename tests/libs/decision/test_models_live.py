@@ -13,12 +13,13 @@ from tests.libs.decision.test_tabular import fake_panel, sessions
 pytestmark = pytest.mark.live
 
 
-def series(count: int = 3) -> list[list[Bar]]:
+def series(lengths: tuple[int, ...] = (forecast.BARS, 180, 90, forecast.BARS)) -> list[list[Bar]]:
+    """Histories of different lengths, as a recently listed candidate has."""
     rng = np.random.default_rng(0)
     out = []
-    for _ in range(count):
-        closes = 20 * np.exp(np.cumsum(rng.normal(0, 0.02, forecast.BARS)))
-        days = sessions(forecast.BARS, dt.date(2026, 11, 27))
+    for length in lengths:
+        closes = 20 * np.exp(np.cumsum(rng.normal(0, 0.02, length)))
+        days = sessions(length, dt.date(2026, 11, 27))
         out.append(
             [
                 Bar(date=d, open=c, high=c * 1.01, low=c * 0.99, close=c, volume=100_000)
@@ -31,7 +32,7 @@ def series(count: int = 3) -> list[list[Bar]]:
 @pytest.mark.parametrize("name", ["chronos", "tirex", "kronos"])
 def test_live_forecaster(name: str) -> None:
     probabilities = forecast.MODELS[name][1](series())
-    assert len(probabilities) == 3 and all(0 <= p <= 1 for p in probabilities)
+    assert len(probabilities) == 4 and all(0 <= p <= 1 for p in probabilities)
     print(name, probabilities)
 
 

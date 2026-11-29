@@ -311,6 +311,7 @@ jobs:
       - uses: ./.github/actions/setup-env
         with:
           groups: tabular
+          save-cache: true  # each group's own cache, saved by its jobs (nothing else installs it)
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: vn-stock-decision-input
@@ -341,6 +342,7 @@ jobs:
       - uses: ./.github/actions/setup-env
         with:
           groups: tabular
+          save-cache: true  # each group's own cache, saved by its jobs (nothing else installs it)
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: vn-stock-decision-input
@@ -371,6 +373,7 @@ jobs:
       - uses: ./.github/actions/setup-env
         with:
           groups: tabicl
+          save-cache: true  # each group's own cache, saved by its jobs (nothing else installs it)
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface
@@ -405,6 +408,7 @@ jobs:
       - uses: ./.github/actions/setup-env
         with:
           groups: forecast
+          save-cache: true  # each group's own cache, saved by its jobs (nothing else installs it)
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface
@@ -443,6 +447,7 @@ jobs:
       - uses: ./.github/actions/setup-env
         with:
           groups: forecast
+          save-cache: true  # each group's own cache, saved by its jobs (nothing else installs it)
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface
@@ -481,6 +486,7 @@ jobs:
       - uses: ./.github/actions/setup-env
         with:
           groups: forecast
+          save-cache: true  # each group's own cache, saved by its jobs (nothing else installs it)
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface

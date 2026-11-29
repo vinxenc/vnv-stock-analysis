@@ -202,7 +202,9 @@ class TabularDecider(BaseDecider):
             len(candidates),
             session,
         )
-        if not query or not train:
+        if candidates and (not query or not train):  # a green job that stores nothing would hide it
+            raise RuntimeError(f"{self.model_name}: {len(query)} candidates in the panel, {len(train)} training rows")
+        if not query:
             return {}
         probabilities = self.fit_predict(train, query, kept + today)
         window = {"train_rows": len(train), "train_from": str(train[0]["date"]), "train_to": str(train[-1]["date"])}

@@ -77,11 +77,16 @@ def test_a_candidate_not_in_the_panel_is_left_out(tmp_path: Path) -> None:
     assert list(decisions) == ["HPG"]
 
 
-def test_no_query_row_or_no_training_row_decides_nothing(tmp_path: Path) -> None:
-    recorder = Recorder()
-    decider = TabularDecider("fake/t", recorder, lambda _s: fake_panel(4), Messages())  # no session before the gap
-    assert decider.decide_all(DAY, candidates(tmp_path, "HPG")) == {}
+@pytest.mark.parametrize("rows", [fake_panel(4), [r for r in fake_panel() if r["date"] != DAY]])
+def test_candidates_without_a_training_row_or_a_panel_row_fail(tmp_path: Path, rows: list[dict]) -> None:
+    recorder = Recorder()  # 4 sessions: none before the gap; or no row of DAY
+    with pytest.raises(RuntimeError, match="candidates in the panel"):
+        TabularDecider("fake/t", recorder, lambda _s: rows, Messages()).decide_all(DAY, candidates(tmp_path, "HPG"))
     assert recorder.calls == []
+
+
+def test_no_candidate_decides_nothing() -> None:
+    assert TabularDecider("fake/t", Recorder(), lambda _s: [], Messages()).decide_all(DAY, []) == {}
 
 
 def test_a_low_probability_is_a_skip(tmp_path: Path) -> None:

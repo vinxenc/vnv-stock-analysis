@@ -42,6 +42,7 @@ def test_the_default_decider_is_the_configuration_of_its_key(
     assert f"0 symbols decided by {name}, 0 buy" in summary.read_text(encoding="utf-8")
 
 
-def test_a_tabular_decider_on_an_empty_price_table_decides_nothing(tmp_path: Path, engine: Engine) -> None:
-    assert script("logistic").main(write_candidates(tmp_path, "HPG"), engine) == 0  # no panel: no row, no fit
+def test_a_tabular_decider_on_an_empty_price_table_fails_and_stores_nothing(tmp_path: Path, engine: Engine) -> None:
+    with pytest.raises(RuntimeError, match="0 candidates in the panel"):
+        script("logistic").main(write_candidates(tmp_path, "HPG"), engine)  # no panel: no row, no fit
     assert stored(engine) == []

@@ -116,11 +116,15 @@ def kronos(series: Series) -> list[float]:  # pragma: no cover (torch: the live 
         past.append(dates)
         future.append(pd.Series(pd.bdate_range(dates.iloc[-1] + pd.offsets.BDay(), periods=HORIZON)))
     hits = np.zeros(len(series))
+    by_length: dict[int, list[int]] = {}  # `predict_batch` needs one history length per batch
+    for index, bars in enumerate(series):
+        by_length.setdefault(len(bars), []).append(index)
     for _ in range(KRONOS_PATHS):
-        paths = predictor.predict_batch(
-            frames, past, future, pred_len=HORIZON, T=1.0, top_p=0.9, sample_count=1, verbose=False
-        )
-        hits += [path["close"].iloc[-1] >= threshold(bars) for path, bars in zip(paths, series, strict=True)]
+        for indexes in by_length.values():
+            pick = [frames[i] for i in indexes], [past[i] for i in indexes], [future[i] for i in indexes]
+            paths = predictor.predict_batch(*pick, pred_len=HORIZON, T=1.0, top_p=0.9, sample_count=1, verbose=False)
+            for i, path in zip(indexes, paths, strict=True):
+                hits[i] += path["close"].iloc[-1] >= threshold(series[i])
     return (hits / KRONOS_PATHS).tolist()
 
 
