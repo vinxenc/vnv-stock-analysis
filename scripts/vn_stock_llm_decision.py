@@ -68,7 +68,8 @@ def main(
             state = getattr(error.orig, "sqlstate", None) or ""
             raise RuntimeError(f"can not store the decisions: {type(error.orig).__name__} {state}".rstrip()) from None
     buys = sum(row["decision"] == Verdict.BUY for row in rows)
-    line = f"LLM decisions of {data.session}: {len(rows)} symbols decided by {decider.model_name}, {buys} buy"
+    line = f"{decider.kind} decisions of {data.session}: {len(rows)} symbols decided by {decider.model_name}"
+    line += f", {buys} buy"
     job_summary(line + "\n")
     log.info("%s", line)
     return 0
