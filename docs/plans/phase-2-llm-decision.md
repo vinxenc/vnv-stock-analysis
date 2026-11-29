@@ -134,12 +134,45 @@ Done. The rest of this step (`is_latest_session`, a generic `scripts/vn_stock_de
     | months with lift above both baselines, bar 6 of 10 | 4 (fail) | 5 (fail) |
     | AUC `hit_3pct_5` / rank IC mean (t), for reference | 0.565 / 0.039 (1.89) | 0.508 / 0.042 (1.08) |
 
-    **Go / no-go: no-go** on both populations, so TabICL does not ship as a decider and the hold-out is not looked at (it stays at one look, step 5 (a) of Phase 3). Reading, which moves no bar: TabICL ranks the universe a little (its lift t is the first to pass on the universe since Phase 3's 35-input logistic, 2.05 there), not the candidates (0.94, against 1.01 for that logistic); its raw probabilities are badly calibrated against the training window's base rate (Brier skill below 0 in every universe month), and a calibration map would be a new configuration chosen after seeing these months. Phase 3's numbers stay the comparison: neither model passes `hit_3pct_5` on the candidates.
-  - Not built, since the backtest failed: `setup-env`'s `groups` input, `TabICLDecider`, its tests, the `tabular` job and the runner timing below. The `tabicl` dependency group stays for `research/tabicl_backtest.py` only.
+    **Go / no-go: no-go** on both populations, so TabICL does not ship as a decider (overridden by the user the same day: it runs as an experiment, step 5b) and the hold-out is not looked at (it stays at one look, step 5 (a) of Phase 3). Reading, which moves no bar: TabICL ranks the universe a little (its lift t is the first to pass on the universe since Phase 3's 35-input logistic, 2.05 there), not the candidates (0.94, against 1.01 for that logistic); its raw probabilities are badly calibrated against the training window's base rate (Brier skill below 0 in every universe month), and a calibration map would be a new configuration chosen after seeing these months. Phase 3's numbers stay the comparison: neither model passes `hit_3pct_5` on the candidates.
+  - Not built here, since the backtest failed; built in step 5b instead, as an experiment (user, 2026-11-29).
 - [ ] Measure time and memory on a GitHub runner (4 vCPU, 16 GB) with a `workflow_dispatch` test job; set `timeout-minutes` and the context size from it (open question 3).
 - [ ] Tests: the context never holds a row whose label needs a bar after `t`; a mocked model maps to `Decision`.
 - [ ] Replace the placeholder step of the `vn_stock_decide_tabular` job (step 8) with the real run: its own script, like `scripts/vn_stock_llm_decision.py`, `setup-env` with `groups: tabicl`, the checkpoint cache, `DATABASE_URL`, and the `timeout-minutes` measured above.
 - [ ] Done when: the backtest numbers are in this file, one run on the runner fits in its timeout, and the `tabular` job stores one row per candidate instead of echoing.
+
+### 5b. Experimental deciders: logistic, LightGBM, TabICL, Chronos-2, TiRex-2, Kronos-base
+
+**Decided by the user (2026-11-29):** all six run as deciders, **as experiments**, in parallel with Claude and Jev, although each failed or was dropped by its own test (Phase 3 steps 3–4, step 5 above, Phase 4 "Conclusions"); those results stay as they are. They are judged later, all deciders together, on their stored answers (step 9) and by a backtest of the same code. Until then no threshold, input or setting is tuned, and nothing here looks at the hold-out.
+
+Rules for all six:
+- **One code path:** fit and predict live in `libs/decision/` (heavy libraries imported inside the methods, so CI's `dev`-only test job imports the modules; tests pass fakes), and the later backtest imports the same functions.
+- **A pure function of data up to `t`:** a tabular model trains only on panel rows dated at or before the session `HORIZON` sessions before `t` (counted in the stored sessions, as `walk_forward.split` cuts), so a late run that finds newer bars in the database never trains on a label that needed them. A forecaster reads only bars up to `t` (the `vn-stock-history` artifact: 260 bars per candidate, no database).
+- **The configuration is in `model_name`**, so a later change is a new `model_name` and two configurations never share a history.
+- `decision` = `buy` when `probability >= 0.5`, the model's own threshold until step 9 sets one from the stored probabilities; `reason` null.
+- Each decider has its own script (`vn_stock_llm_decision.main` with its decider, as Jev) and its own job, `needs: vn_stock_decision_filter` only, in the `notification` `needs`.
+- Kinds: the three tabular models are `tabular`; the three forecasters a new kind **`forecast`** (migration `0011`, CHECK `ck_vn_stock_decisions_decider` dropped and recreated, `Decider.FORECAST`, the bad-value test, `CLAUDE.md`).
+- Dependencies: groups `tabular` (scikit-learn, lightgbm), `tabicl` (exists), `forecast` (chronos-forecasting, tirex-2, Kronos's needs), torch from the CPU index on Linux; `setup-env` gets a `groups` input (each name a `--group`, joined into the cache suffix) so only these jobs install them.
+
+The six configurations, fixed before any of it runs:
+
+| `model_name` | Kind | What it is |
+|---|---|---|
+| `sklearn/logistic-hit_3pct_5-35` | tabular | Phase 3's L2 logistic on `hit_3pct_5`, 35 inputs z-scored per session over every row of the session (the whole universe, not the candidates: review-debt item 13), C from `C_GRID` by the log loss of the last 3 training months (inner folds with the same `HORIZON` gap), trained on every labelled row from the panel's start; retrained on every run (no stored model, no table) |
+| `lightgbm/hit_3pct_5-35` | tabular | Phase 3's LightGBM (`LGB_PARAMS`) on the 35 raw inputs, rounds from the inner folds' early stopping, probability = the isotonic map of the inner folds' predictions; same window, retrained on every run |
+| `tabicl/v2-90-sessions` | tabular | step 5's configuration: context = the last 90 sessions of the window above, 35 raw inputs, `tabicl` 2.2.0 defaults on CPU, KV cache, 2 threads |
+| `amazon/chronos-2` | forecast | the last 260 closes, 5 steps ahead; P = 1 − the quantile level at which the step-5 forecast crosses `close(t) × 1.03`, interpolated over its quantile levels and clipped to the outermost ones |
+| `NX-AI/TiRex-2` | forecast | the same rule on its 9 quantiles (0.1 to 0.9), so P lies in [0.1, 0.9] |
+| `NeoQuasar/Kronos-base` | forecast | OHLCV of the last 260 bars, `KronosPredictor` (max context 512), 20 sampled paths (`sample_count=1`, 20 calls, `T=1.0`, `top_p=0.9`); P = the share of paths whose step-5 close is at least `close(t) × 1.03` (steps of 0.05). Code vendored from `shiyu-coder/Kronos` at `67b630e` (`model/`, MIT, user, 2026-11-29), outside the coverage and ruff paths |
+
+The query rows of the tabular models are the panel's rows of `t` for the candidates (`build_panel` over the stored prices, about 50 s for the whole history on a Mac, measured 2026-11-29), not the candidate JSON, which has 60 bars and no `EXTRA` inputs.
+
+- [ ] Migration `0011` and the `forecast` kind; `setup-env` `groups`.
+- [ ] `TabularDecider` pieces: the training window and the panel query (shared), logistic, LightGBM, TabICL; tests on a small fake panel, including a late run (a row after `t − HORIZON` never in the training set).
+- [ ] Forecast deciders: TiRex-2, Chronos-2, Kronos-base; the quantile rule and the path share tested on fake models.
+- [ ] Six scripts and six jobs; README.
+- [ ] Measure each job once on the runner (time, memory); set its `timeout-minutes`.
+- [ ] Done when: tests pass at 95%, and a real run stores one row per candidate for each of the six.
 
 ### 6. Outcome job
 
