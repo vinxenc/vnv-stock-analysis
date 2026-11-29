@@ -18,14 +18,11 @@ from statistics import mean, median
 from libs.db import connect
 from libs.decision import panel
 from libs.decision.candidates import MIN_SCORE
+from libs.decision.panel import BACKFILL_START, WARM_UP
 from libs.indicators import TalibIndicators
 from libs.logger import LogxideLogger
 from scripts.vn_holiday import off_reason
 
-WARM_UP = 70  # sessions: the most rows any of the 21 inputs needs (#9, #11, #24)
-# The backfill of every symbol starts here. Older bars are only the whole histories `vn_stock_dividend_history`
-# re-stores from 2019 for a symbol going ex-rights (3 symbols on 2026-11-28): a session of those few is no universe.
-BACKFILL_START = dt.date(2025, 1, 2)
 COLUMNS = ["date", "symbol", "turnover", *panel.INPUTS.values(), *panel.EXTRA, "score", *panel.LABELS]
 # Sessions whose differences are explained by a stored bar that changed after the live run (Phase 3 step 1, production
 # run of 2026-11-27): DNSE serves the eve of an ex-date already adjusted after midnight and the sync re-stores it.

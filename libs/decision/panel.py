@@ -55,6 +55,11 @@ LABELS = ("fwd_return_5", "excess_return_5", "beat_median", "hit_3pct_5")
 UP_DAY_SINCE = "up_day"  # #12 stores this key since #33 (2026-11-16); older rows hold the gated value instead
 REL_TOL, ABS_TOL = 1e-6, 1e-9  # the windows are the same, so only float noise is allowed
 
+WARM_UP = 70  # sessions: the most rows any of the 21 inputs needs (#9, #11, #24); the panel starts on the 70th
+# The backfill of every symbol starts here. Older bars are only the whole histories `vn_stock_dividend_history`
+# re-stores from 2019 for a symbol going ex-rights (3 symbols on 2026-11-28): a session of those few is no universe.
+BACKFILL_START = dt.date(2025, 1, 2)
+
 Prices = dict[str, list[Price]]  # symbol -> every stored row, ascending by date
 Replayed = dict[str, tuple[dict[int, scoring.Raw], list[IndicatorResult], float, float | None]]
 
