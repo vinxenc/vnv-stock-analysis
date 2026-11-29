@@ -297,8 +297,216 @@ jobs:
           success-message: Stored Jev's decisions of the candidates
           failure-message: Pipeline failed, can not get or store Jev's decisions
 
+  # Experimental decider of Phase 2 step 5b (Phase 3's logistic regression): reads the input; rebuilds the panel from vn_stock_prices up to the session.
+  vn_stock_logistic_decision:
+    name: vn stock logistic decision
+    needs: vn_stock_decision_filter  # skipped with it; in parallel with every other decider
+    runs-on: ubuntu-latest
+    timeout-minutes: 30  # not measured yet on the runner (plan, step 5b)
+    environment: production  # DATABASE_URL is an environment secret; limited to master
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-env
+        with:
+          groups: tabular
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: vn-stock-decision-input
+          path: out
+      - name: Ask Phase 3's logistic regression about each candidate
+        run: uv run --no-sync python -m scripts.vn_stock_logistic_decision
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - if: always()
+        uses: ./.github/actions/pipeline-state
+        with:
+          pipeline: vn_stock_logistic_decision
+          job-status: ${{ job.status }}
+          success-message: Stored the Phase 3's logistic regression decisions of the candidates
+          failure-message: Pipeline failed, can not get or store the Phase 3's logistic regression decisions
+
+  # Experimental decider of Phase 2 step 5b (Phase 3's LightGBM): reads the input; rebuilds the panel from vn_stock_prices up to the session.
+  vn_stock_lightgbm_decision:
+    name: vn stock lightgbm decision
+    needs: vn_stock_decision_filter  # skipped with it; in parallel with every other decider
+    runs-on: ubuntu-latest
+    timeout-minutes: 30  # not measured yet on the runner (plan, step 5b)
+    environment: production  # DATABASE_URL is an environment secret; limited to master
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-env
+        with:
+          groups: tabular
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: vn-stock-decision-input
+          path: out
+      - name: Ask Phase 3's LightGBM about each candidate
+        run: uv run --no-sync python -m scripts.vn_stock_lightgbm_decision
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - if: always()
+        uses: ./.github/actions/pipeline-state
+        with:
+          pipeline: vn_stock_lightgbm_decision
+          job-status: ${{ job.status }}
+          success-message: Stored the Phase 3's LightGBM decisions of the candidates
+          failure-message: Pipeline failed, can not get or store the Phase 3's LightGBM decisions
+
+  # Experimental decider of Phase 2 step 5b (TabICL): reads the input; rebuilds the panel from vn_stock_prices up to the session.
+  vn_stock_tabicl_decision:
+    name: vn stock tabicl decision
+    needs: vn_stock_decision_filter  # skipped with it; in parallel with every other decider
+    runs-on: ubuntu-latest
+    timeout-minutes: 30  # not measured yet on the runner (plan, step 5b)
+    environment: production  # DATABASE_URL is an environment secret; limited to master
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-env
+        with:
+          groups: tabicl
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/huggingface
+          key: huggingface-tabicl-v1  # the weights, downloaded once
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: vn-stock-decision-input
+          path: out
+      - name: Ask TabICL about each candidate
+        run: uv run --no-sync python -m scripts.vn_stock_tabicl_decision
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - if: always()
+        uses: ./.github/actions/pipeline-state
+        with:
+          pipeline: vn_stock_tabicl_decision
+          job-status: ${{ job.status }}
+          success-message: Stored the TabICL decisions of the candidates
+          failure-message: Pipeline failed, can not get or store the TabICL decisions
+
+  # Experimental decider of Phase 2 step 5b (Chronos-2): reads the input; forecasts from the run's history.
+  vn_stock_chronos_decision:
+    name: vn stock chronos decision
+    needs: vn_stock_decision_filter  # skipped with it; in parallel with every other decider
+    runs-on: ubuntu-latest
+    timeout-minutes: 30  # not measured yet on the runner (plan, step 5b)
+    environment: production  # DATABASE_URL is an environment secret; limited to master
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-env
+        with:
+          groups: forecast
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/huggingface
+          key: huggingface-chronos-v1  # the weights, downloaded once
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: vn-stock-decision-input
+          path: out
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: vn-stock-history
+          path: out/vn_stock_history
+      - name: Ask Chronos-2 about each candidate
+        run: uv run --no-sync python -m scripts.vn_stock_chronos_decision
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - if: always()
+        uses: ./.github/actions/pipeline-state
+        with:
+          pipeline: vn_stock_chronos_decision
+          job-status: ${{ job.status }}
+          success-message: Stored the Chronos-2 decisions of the candidates
+          failure-message: Pipeline failed, can not get or store the Chronos-2 decisions
+
+  # Experimental decider of Phase 2 step 5b (TiRex-2): reads the input; forecasts from the run's history.
+  vn_stock_tirex_decision:
+    name: vn stock tirex decision
+    needs: vn_stock_decision_filter  # skipped with it; in parallel with every other decider
+    runs-on: ubuntu-latest
+    timeout-minutes: 30  # not measured yet on the runner (plan, step 5b)
+    environment: production  # DATABASE_URL is an environment secret; limited to master
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-env
+        with:
+          groups: forecast
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/huggingface
+          key: huggingface-tirex-v1  # the weights, downloaded once
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: vn-stock-decision-input
+          path: out
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: vn-stock-history
+          path: out/vn_stock_history
+      - name: Ask TiRex-2 about each candidate
+        run: uv run --no-sync python -m scripts.vn_stock_tirex_decision
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - if: always()
+        uses: ./.github/actions/pipeline-state
+        with:
+          pipeline: vn_stock_tirex_decision
+          job-status: ${{ job.status }}
+          success-message: Stored the TiRex-2 decisions of the candidates
+          failure-message: Pipeline failed, can not get or store the TiRex-2 decisions
+
+  # Experimental decider of Phase 2 step 5b (Kronos-base): reads the input; forecasts from the run's history.
+  vn_stock_kronos_decision:
+    name: vn stock kronos decision
+    needs: vn_stock_decision_filter  # skipped with it; in parallel with every other decider
+    runs-on: ubuntu-latest
+    timeout-minutes: 45  # not measured yet on the runner (plan, step 5b)
+    environment: production  # DATABASE_URL is an environment secret; limited to master
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-env
+        with:
+          groups: forecast
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/huggingface
+          key: huggingface-kronos-v1  # the weights, downloaded once
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: vn-stock-decision-input
+          path: out
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: vn-stock-history
+          path: out/vn_stock_history
+      - name: Ask Kronos-base about each candidate
+        run: uv run --no-sync python -m scripts.vn_stock_kronos_decision
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - if: always()
+        uses: ./.github/actions/pipeline-state
+        with:
+          pipeline: vn_stock_kronos_decision
+          job-status: ${{ job.status }}
+          success-message: Stored the Kronos-base decisions of the candidates
+          failure-message: Pipeline failed, can not get or store the Kronos-base decisions
+
   notification:
-    needs: [start-analyze, install, vn_stock_screen, vn_stock_decision_outcome, vn_stock_get_history, vn_stock_analyze, vn_stock_decision_filter, vn_stock_llm_decision, vn_stock_jev_decision]  # each job added to this workflow goes here too
+    needs: [start-analyze, install, vn_stock_screen, vn_stock_decision_outcome, vn_stock_get_history, vn_stock_analyze, vn_stock_decision_filter, vn_stock_llm_decision, vn_stock_jev_decision, vn_stock_logistic_decision, vn_stock_lightgbm_decision, vn_stock_tabicl_decision, vn_stock_chronos_decision, vn_stock_tirex_decision, vn_stock_kronos_decision]  # each job added to this workflow goes here too
     if: always()  # also after a failed or skipped job: it only reads the state files they wrote
     runs-on: ubuntu-latest
     steps:

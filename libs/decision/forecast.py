@@ -1,0 +1,161 @@
+"""The forecast deciders of Phase 2 step 5b (experiments, user 2026-11-29): Chronos-2, TiRex-2 and Kronos-base forecast
+each candidate's next 5 closes from its bars up to the session, and the probability of buy is the forecast's
+probability that the fifth close is at least 3% above the session's close (`TARGET`). The configurations are fixed in
+docs/plans/phase-2-llm-decision.md, step 5b, and named by `model_name`.
+
+The bars are those of the run's history (`out/vn_stock_history/<SYMBOL>.json`, what `vn_stock_get_history` wrote),
+cut at the session, the last `BARS`. torch and the model libraries are imported inside the forecast functions: CI's
+test job installs only `dev`, and the tests pass fakes.
+"""
+
+import datetime as dt
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+
+from libs.decision.base import BaseDecider, Decision
+from libs.decision.candidates import Bar, Candidate, read_bars
+from libs.decision.models import Decider, Verdict
+from libs.decision.outcome import HORIZON, TARGET
+from libs.logger import Logger, LogxideLogger
+
+BARS = 260  # the history's window (`HISTORY_SESSIONS`): Kronos's max context is 512
+BUY = 0.5  # the models' own threshold until step 9 sets one
+THREADS = 2
+KRONOS_PATHS = 20  # sampled paths: P moves in steps of 1 / 20
+CHRONOS_LEVELS = (0.01, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85)
+CHRONOS_LEVELS += (0.9, 0.95, 0.99)  # every level Chronos-2 was trained on
+
+Series = list[list[Bar]]
+Forecast = Callable[[Series], list[float]]  # bars of each candidate -> P(close(t+5) >= close(t) * (1 + TARGET))
+logger = LogxideLogger("forecast_decider")
+
+
+def above(levels: list[float] | tuple[float, ...], values: np.ndarray, threshold: float) -> float:
+    """P(value >= threshold) from the quantiles `values` at `levels`: 1 minus the level where the threshold falls,
+    interpolated, clipped to the outermost levels (beyond them the model says nothing more)."""
+    return float(1 - np.interp(threshold, np.sort(values), levels))
+
+
+def threshold(bars: list[Bar]) -> float:
+    return bars[-1].close * (1 + TARGET)
+
+
+def _torch() -> None:
+    import torch
+
+    torch.set_num_threads(THREADS)
+    torch.manual_seed(0)  # Kronos samples; the others are deterministic
+
+
+def chronos(series: Series) -> list[float]:  # pragma: no cover (torch: the live test)
+    import pandas as pd
+    from chronos import Chronos2Pipeline
+
+    _torch()
+    pipeline = Chronos2Pipeline.from_pretrained("amazon/chronos-2", device_map="cpu")
+    frame = pd.DataFrame(
+        [{"id": i, "timestamp": bar.date, "target": bar.close} for i, bars in enumerate(series) for bar in bars]
+    )
+    # the bars are sessions, not calendar days: one step per row, the dates only order them
+    frame["timestamp"] = pd.Timestamp("2000-01-03") + pd.to_timedelta(frame.groupby("id").cumcount(), unit="D")
+    out = pipeline.predict_df(
+        frame,
+        prediction_length=HORIZON,
+        quantile_levels=list(CHRONOS_LEVELS),
+        id_column="id",
+        timestamp_column="timestamp",
+        target="target",
+    )
+    last = out.groupby("id").tail(1).set_index("id")
+    columns = [str(level) for level in CHRONOS_LEVELS]
+    return [
+        above(CHRONOS_LEVELS, last.loc[i, columns].to_numpy(float), threshold(bars)) for i, bars in enumerate(series)
+    ]
+
+
+def tirex(series: Series) -> list[float]:  # pragma: no cover (torch: the live test)
+    import torch
+    from tirex2 import TimeseriesType, load_model
+
+    _torch()
+    model = load_model("NX-AI/TiRex-2", device="cpu")
+    levels = [float(level) for level in model.quantiles]  # 0.1 to 0.9
+    inputs = [
+        TimeseriesType(
+            target=torch.tensor([[bar.close for bar in bars]], dtype=torch.float32),
+            past_covariates=None,
+            future_covariates=None,
+        )
+        for bars in series
+    ]
+    out = model.forecast(inputs, prediction_length=HORIZON, output_type="numpy")
+    return [above(levels, np.asarray(f)[0, :, -1], threshold(bars)) for f, bars in zip(out, series, strict=True)]
+
+
+def kronos(series: Series) -> list[float]:  # pragma: no cover (torch: the live test)
+    """The share of KRONOS_PATHS sampled paths whose fifth close reaches the threshold. Kronos averages the samples of
+    one call, so each path is its own call with `sample_count=1`."""
+    import pandas as pd
+
+    from libs.vendor.kronos import Kronos, KronosPredictor, KronosTokenizer
+
+    _torch()
+    tokenizer = KronosTokenizer.from_pretrained("NeoQuasar/Kronos-Tokenizer-base")
+    predictor = KronosPredictor(
+        Kronos.from_pretrained("NeoQuasar/Kronos-base"), tokenizer, device="cpu", max_context=512
+    )
+    frames, past, future = [], [], []
+    for bars in series:
+        frame = pd.DataFrame([bar.model_dump() for bar in bars])
+        frames.append(
+            frame.assign(amount=frame["close"] * frame["volume"])[["open", "high", "low", "close", "volume", "amount"]]
+        )
+        dates = pd.Series(pd.to_datetime(frame["date"]))
+        past.append(dates)
+        future.append(pd.Series(pd.bdate_range(dates.iloc[-1] + pd.offsets.BDay(), periods=HORIZON)))
+    hits = np.zeros(len(series))
+    for _ in range(KRONOS_PATHS):
+        paths = predictor.predict_batch(
+            frames, past, future, pred_len=HORIZON, T=1.0, top_p=0.9, sample_count=1, verbose=False
+        )
+        hits += [path["close"].iloc[-1] >= threshold(bars) for path, bars in zip(paths, series, strict=True)]
+    return (hits / KRONOS_PATHS).tolist()
+
+
+class ForecastDecider(BaseDecider):
+    kind = Decider.FORECAST
+
+    def __init__(self, model_name: str, forecast: Forecast, history_dir: Path, log: Logger = logger) -> None:
+        self.model_name = model_name
+        self.forecast = forecast
+        self.history_dir = history_dir
+        self.log = log
+
+    def decide_all(self, session: dt.date, candidates: list[Candidate]) -> dict[str, Decision]:
+        """A candidate whose last bar is not the session's (it cannot be: the screen kept it for a bar on `t`) fails
+        the run."""
+        series = []
+        for candidate in candidates:
+            bars = [bar for bar in read_bars(self.history_dir / f"{candidate.symbol}.json") if bar.date <= session]
+            if not bars or bars[-1].date != session:
+                raise RuntimeError(f"{self.model_name}: {candidate.symbol} has no bar on {session}")
+            series.append(bars[-BARS:])
+        probabilities = self.forecast(series) if series else []
+        self.log.info("%s: %d candidates forecast for %s", self.model_name, len(series), session)
+        return {
+            candidate.symbol: Decision(
+                decision=Verdict.BUY if probability >= BUY else Verdict.SKIP,
+                probability=probability,
+                input={"bars": len(bars), "first_bar": str(bars[0].date), "close": bars[-1].close},
+            )
+            for candidate, bars, probability in zip(candidates, series, probabilities, strict=True)
+        }
+
+
+MODELS: dict[str, tuple[str, Forecast]] = {
+    "chronos": ("amazon/chronos-2", chronos),
+    "tirex": ("NX-AI/TiRex-2", tirex),
+    "kronos": ("NeoQuasar/Kronos-base", kronos),
+}

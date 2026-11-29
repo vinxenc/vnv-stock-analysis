@@ -167,10 +167,10 @@ The six configurations, fixed before any of it runs:
 
 The query rows of the tabular models are the panel's rows of `t` for the candidates (`build_panel` over the stored prices, about 50 s for the whole history on a Mac, measured 2026-11-29), not the candidate JSON, which has 60 bars and no `EXTRA` inputs.
 
-- [ ] Migration `0011` and the `forecast` kind; `setup-env` `groups`.
-- [ ] `TabularDecider` pieces: the training window and the panel query (shared), logistic, LightGBM, TabICL; tests on a small fake panel, including a late run (a row after `t − HORIZON` never in the training set).
-- [ ] Forecast deciders: TiRex-2, Chronos-2, Kronos-base; the quantile rule and the path share tested on fake models.
-- [ ] Six scripts and six jobs; README.
+- [x] Migration `0011` and the `forecast` kind; `setup-env` `groups` (2026-11-29).
+- [x] `TabularDecider` pieces: the training window and the panel query (shared), logistic, LightGBM, TabICL; tests on a small fake panel, including a late run (a row after `t − HORIZON` never in the training set). Logistic and LightGBM run for real in the tests (`dev` has scikit-learn and LightGBM); TabICL, like the forecasters, has a live test on real weights (`tests/libs/decision/test_models_live.py`, passed 2026-11-29 on a Mac).
+- [x] Forecast deciders: TiRex-2, Chronos-2, Kronos-base; the quantile rule tested, the three models in the live test. Chronos-2 is asked for its 21 trained quantile levels (0.01 to 0.99), so its P lies in [0.01, 0.99]; it is fed one step per bar (the sessions as consecutive days, not the calendar). Timed on random data, 2 CPU threads, Mac: TiRex-2 12 s and Chronos-2 7 s for 30 series, Kronos-base about 15 s per sampled path for 30 series (20 paths: about 5 minutes).
+- [x] Six scripts (`scripts/vn_stock_<model>_decision.py`, through `scripts/model_decision.py`) and six jobs, each `needs: vn_stock_decision_filter` only, the torch ones with a Hugging Face cache; README.
 - [ ] Measure each job once on the runner (time, memory); set its `timeout-minutes`.
 - [ ] Done when: tests pass at 95%, and a real run stores one row per candidate for each of the six.
 
