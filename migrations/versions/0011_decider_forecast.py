@@ -28,5 +28,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # the narrower CHECK would refuse the stored forecast answers: a rollback drops them with their kind
+    op.execute("DELETE FROM vn_stock_decisions WHERE decider = 'forecast'")
     op.drop_constraint(NAME, "vn_stock_decisions", type_="check")
     op.create_check_constraint(NAME, "vn_stock_decisions", "decider IN ('llm', 'decision_model', 'tabular')")

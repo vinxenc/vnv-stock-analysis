@@ -29,9 +29,10 @@ def test_the_threshold_is_three_percent_above_the_last_close() -> None:
 
 
 def test_one_decision_per_candidate_from_the_bars_up_to_the_session(tmp_path: Path) -> None:
-    picked = candidates(tmp_path, "HPG", "FPT")  # writes 70 bars each: replaced by 300
-    write_history(tmp_path, "HPG", count=300)
-    write_history(tmp_path, "FPT", count=300)
+    picked = candidates(tmp_path, "HPG", "FPT")  # writes 70 bars each: replaced by 300, a week of them after DAY
+    later = DAY + dt.timedelta(days=7)  # as a late run finds them: never given to the model
+    write_history(tmp_path, "HPG", count=300, end=later)
+    write_history(tmp_path, "FPT", count=300, end=later)
     seen = []
 
     def forecast(series: list[list[Bar]]) -> list[float]:

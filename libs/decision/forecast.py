@@ -27,6 +27,15 @@ KRONOS_PATHS = 20  # sampled paths: P moves in steps of 1 / 20
 CHRONOS_LEVELS = (0.01, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85)
 CHRONOS_LEVELS += (0.9, 0.95, 0.99)  # every level Chronos-2 was trained on
 
+# The Hugging Face commits the weights are loaded from, the ones tested on 2026-11-29: a publisher's later upload never
+# answers under the same `model_name`. A new revision is a new configuration, so a new `model_name` (plan, step 5b).
+REVISIONS = {
+    "amazon/chronos-2": "29ec3766d36d6f73f0696f85560a422f50e8498c",
+    "NX-AI/TiRex-2": "352636173653592b6dceb3fbeee9224ca97952a9",
+    "NeoQuasar/Kronos-Tokenizer-base": "0e0117387f39004a9016484a186a908917e22426",
+    "NeoQuasar/Kronos-base": "2b554741eca47781b64468546e77fef3e85130e6",
+}
+
 Series = list[list[Bar]]
 Forecast = Callable[[Series], list[float]]  # bars of each candidate -> P(close(t+5) >= close(t) * (1 + TARGET))
 logger = LogxideLogger("forecast_decider")
@@ -54,7 +63,9 @@ def chronos(series: Series) -> list[float]:  # pragma: no cover (torch: the live
     from chronos import Chronos2Pipeline
 
     _torch()
-    pipeline = Chronos2Pipeline.from_pretrained("amazon/chronos-2", device_map="cpu")
+    pipeline = Chronos2Pipeline.from_pretrained(
+        "amazon/chronos-2", device_map="cpu", revision=REVISIONS["amazon/chronos-2"]
+    )
     frame = pd.DataFrame(
         [{"id": i, "timestamp": bar.date, "target": bar.close} for i, bars in enumerate(series) for bar in bars]
     )
@@ -80,7 +91,7 @@ def tirex(series: Series) -> list[float]:  # pragma: no cover (torch: the live t
     from tirex2 import TimeseriesType, load_model
 
     _torch()
-    model = load_model("NX-AI/TiRex-2", device="cpu")
+    model = load_model("NX-AI/TiRex-2", device="cpu", hf_kwargs={"revision": REVISIONS["NX-AI/TiRex-2"]})
     levels = [float(level) for level in model.quantiles]  # 0.1 to 0.9
     inputs = [
         TimeseriesType(
@@ -102,9 +113,14 @@ def kronos(series: Series) -> list[float]:  # pragma: no cover (torch: the live 
     from libs.vendor.kronos import Kronos, KronosPredictor, KronosTokenizer
 
     _torch()
-    tokenizer = KronosTokenizer.from_pretrained("NeoQuasar/Kronos-Tokenizer-base")
+    tokenizer = KronosTokenizer.from_pretrained(
+        "NeoQuasar/Kronos-Tokenizer-base", revision=REVISIONS["NeoQuasar/Kronos-Tokenizer-base"]
+    )
     predictor = KronosPredictor(
-        Kronos.from_pretrained("NeoQuasar/Kronos-base"), tokenizer, device="cpu", max_context=512
+        Kronos.from_pretrained("NeoQuasar/Kronos-base", revision=REVISIONS["NeoQuasar/Kronos-base"]),
+        tokenizer,
+        device="cpu",
+        max_context=512,
     )
     frames, past, future = [], [], []
     for bars in series:

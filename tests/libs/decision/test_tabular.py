@@ -124,3 +124,10 @@ def test_inner_folds_are_the_last_three_months_with_the_gap() -> None:
         first = min(row["date"] for row in test)
         gap = sorted({row["date"] for row in rows if max(r["date"] for r in train) < row["date"] < first})
         assert len(gap) == HORIZON  # as `walk_forward.split`: HORIZON sessions between training and test
+
+
+@pytest.mark.parametrize("model", ["logistic", "lightgbm"])
+def test_a_training_window_without_an_inner_fold_fails(model: str) -> None:
+    rows = [row for row in fake_panel(200) if (row["date"].year, row["date"].month) == (DAY.year, 9)]  # one month
+    with pytest.raises(RuntimeError, match="no inner fold"):
+        tabular.MODELS[model][1](rows, rows[:2], rows)

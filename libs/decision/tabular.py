@@ -44,6 +44,9 @@ LGB_PARAMS = {
 }
 MAX_ROUNDS, PATIENCE = 500, 50
 CONTEXT_SESSIONS = 90  # TabICL: the last sessions of the training rows
+# TabICL's checkpoint, pinned to the Hugging Face commit tested on 2026-11-29 (a new one is a new `model_name`)
+TABICL_REPO, TABICL_FILE = "jingang/TabICL", "tabicl-classifier-v2-20260212.ckpt"
+TABICL_REVISION = "4dcd344ece2c00be9e831fdd35bed57b5ad83e19"
 THREADS = 2
 
 Rows = list[dict]
@@ -97,6 +100,15 @@ def inner_folds(train: Rows) -> list[tuple[Rows, Rows]]:
     return folds
 
 
+def needed(folds: list[tuple[Rows, Rows]]) -> list[tuple[Rows, Rows]]:
+    """C and the rounds come from the inner folds: without one there is nothing to choose them from. The earliest
+    session that can be decided has training rows in at least two calendar months (the live panel starts in 2025,
+    so only a backtest started near the panel's start meets this)."""
+    if not folds:
+        raise RuntimeError("no inner fold: the training rows span fewer than two calendar months")
+    return folds
+
+
 def logistic(train: Rows, query: Rows, universe: Rows) -> list[float]:
     """L2 logistic regression on the per-session z-scores, C from C_GRID by the inner folds' log loss."""
     from sklearn.linear_model import LogisticRegression
@@ -110,7 +122,7 @@ def logistic(train: Rows, query: Rows, universe: Rows) -> list[float]:
     def fit(c: float, rows: Rows) -> LogisticRegression:
         return LogisticRegression(C=c, max_iter=1000).fit(x(rows), labels(rows))
 
-    folds = inner_folds(train)
+    folds = needed(inner_folds(train))
     loss = {
         c: np.mean([log_loss(labels(te), fit(c, tr).predict_proba(x(te))[:, 1], labels=[0, 1]) for tr, te in folds])
         for c in C_GRID
@@ -125,7 +137,7 @@ def lightgbm(train: Rows, query: Rows, _universe: Rows) -> list[float]:
     from sklearn.isotonic import IsotonicRegression
 
     rounds, predicted, actual = [], [], []
-    for fold, test in inner_folds(train):
+    for fold, test in needed(inner_folds(train)):
         fitted = lgb.Dataset(matrix(fold), labels(fold))
         booster = lgb.train(
             LGB_PARAMS,
@@ -147,12 +159,18 @@ def lightgbm(train: Rows, query: Rows, _universe: Rows) -> list[float]:
 def tabicl(train: Rows, query: Rows, _universe: Rows) -> list[float]:  # pragma: no cover (torch: the live test)
     """TabICL with the last CONTEXT_SESSIONS sessions of the training rows as its context (step 5's configuration)."""
     import torch
+    from huggingface_hub import hf_hub_download
     from tabicl import TabICLClassifier
 
     torch.set_num_threads(THREADS)
     sessions = sorted({row["date"] for row in train})[-CONTEXT_SESSIONS:]
     context = [row for row in train if row["date"] >= sessions[0]]
-    model = TabICLClassifier(device="cpu", kv_cache=True, n_jobs=THREADS).fit(matrix(context), labels(context))
+    model = TabICLClassifier(
+        device="cpu",
+        kv_cache=True,
+        n_jobs=THREADS,
+        model_path=hf_hub_download(TABICL_REPO, TABICL_FILE, revision=TABICL_REVISION),
+    ).fit(matrix(context), labels(context))
     return model.predict_proba(matrix(query))[:, 1].tolist()
 
 
