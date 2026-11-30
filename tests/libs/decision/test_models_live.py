@@ -31,9 +31,10 @@ def series(lengths: tuple[int, ...] = (forecast.BARS, 180, 90, forecast.BARS)) -
 
 @pytest.mark.parametrize("name", ["chronos", "tirex", "kronos"])
 def test_live_forecaster(name: str) -> None:
-    probabilities = forecast.MODELS[name][1](series())
-    assert len(probabilities) == 4 and all(0 <= p <= 1 for p in probabilities)
-    print(name, probabilities)
+    answers = forecast.MODELS[name][1](series())
+    assert len(answers) == 4 and all(0 <= p <= 1 for p, _ in answers)
+    assert all(values.get("quantiles_5") or len(values["paths_5"]) == forecast.KRONOS_PATHS for _, values in answers)
+    print(name, answers[0])
 
 
 def test_live_tabicl() -> None:

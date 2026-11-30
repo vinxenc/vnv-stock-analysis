@@ -93,7 +93,7 @@ Options weighed on 2026-11-14:
 - A local script writing a CSV (about 30 minutes of work, no pipeline change; needs a daily manual run after a local sync).
 
 - [x] Decide where it runs and the universe: since 2026-11-29 TiRex-2 is a decider (Phase 2 step 5b), on GitHub Actions, on the day's candidates (not VN30), its answers in `vn_stock_decisions`.
-- [x] Every forecast is stored **before** its outcome exists, with the time it was recorded (`created_at`); a re-run of the same session upserts it (Phase 2 "Decisions").
+- [x] Every forecast is stored **before** its outcome exists, with the time it was recorded (`created_at`); a re-run of the same session upserts it (Phase 2 "Decisions"). Since 2026-11-30 (PR #46 review) the row keeps the forecast itself, not only the probability of buy: `input.quantiles_5` (TiRex-2's 9 and Chronos-2's 21 step-5 quantiles, level → close) or `input.paths_5` (Kronos's 20 step-5 closes), next to `input.close`, so the MAE against the random walk can be computed from the table. No forecast row was stored before that (the deciders' first run comes after it).
 - [ ] After about 3 months (about 60 sessions, 12 non-overlapping 5-session periods): rank IC, non-overlapping t-stat, MAE vs the random walk, same metrics as above.
 - [ ] Go only if the non-overlapping t-stat ≥ 2 and MAE ≤ random walk.
 
