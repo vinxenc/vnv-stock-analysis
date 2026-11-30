@@ -147,9 +147,10 @@ def kronos(series: Series) -> list[tuple[float, dict]]:  # pragma: no cover (tor
             pick = [frames[i] for i in indexes], [past[i] for i in indexes], [future[i] for i in indexes]
             paths = predictor.predict_batch(*pick, pred_len=HORIZON, T=1.0, top_p=0.9, sample_count=1, verbose=False)
             for i, path in zip(indexes, paths, strict=True):
-                closes[i].append(round(float(path["close"].iloc[-1]), 6))
+                closes[i].append(float(path["close"].iloc[-1]))
     return [
-        (float(np.mean(np.array(paths) >= threshold(bars))), {"paths_5": paths})
+        # compared unrounded: only the stored copy is rounded
+        (float(np.mean(np.array(paths) >= threshold(bars))), {"paths_5": [round(close, 6) for close in paths]})
         for paths, bars in zip(closes, series, strict=True)
     ]
 
