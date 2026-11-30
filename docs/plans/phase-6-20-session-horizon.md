@@ -1,0 +1,82 @@
+# Phase 6 — 20-session horizon: relative-strength label, MACD entry setup, weekly chart
+
+Status: **planned** (2026-11-30, user). Nothing built. It replaces the 5-session question of every Phase 2 decider ([phase-2-llm-decision.md](phase-2-llm-decision.md)): the 5-session forward test is not kept (user, 2026-11-30). Its hypotheses are written down here **before** any test on unseen data, as Phase 3 did ([phase-3-logistic-regression-score.md](phase-3-logistic-regression-score.md)). Work through the checklist in order: one step = one PR.
+
+## Why
+
+The exploration of 2026-11-30 (scripts kept outside the repository; numbers on the Phase 3 panel `out/features_step4.csv`, 403 sessions from 2025-04-17, entry at the **open of t+1**, the first price a decision taken after the close can get):
+
+- **The 5-session label does not fit the score.** Score ≥ 40 reaches `hit_3pct_5` in 25.6% of rows against 23.0% below 40 over the whole panel, but less often than below 40 in 2026 Q2, Q3 and Q4 (17.1/14.1/14.4% against 18.3/19.0/18.1%). The walk-forward IC was −0.070 (t −2.0) on the candidates (`out/baselines.md`).
+- **`hit_3pct_5` buys a price nobody gets.** It counts from the close of t. On limit-up days the whole 5-session gain (+1.55%) is the next open's gap (+2.05%); from the next open the mean is −0.48%, the median −1.17%.
+- **At 5 sessions the only stable inputs are negative** (both halves, both regimes): `max_return_20` IC −0.066, `return_volatility` −0.073, `limit_up_days` −0.059, `range_pct` −0.059. Nothing positive above IC +0.02.
+- **The score ranks nothing at any horizon** (rank IC −0.02 to −0.03 from 3 to 60 sessions) but fattens both tails: at 20 sessions, score 60+ gains ≥ 10% in 21.4% of rows and loses ≥ 10% in 18.2%, against 12.8% and 11.0% under 20.
+- **Its edge is in the right tail over 15 to 30 sessions.** Mean spread of score ≥ 40 over < 40 in an up market (equal-weight index above its own 50-session average at t): +0.25% at 5 sessions, +1.71% at 15, +1.83% at 20, +2.29% at 30, +0.87% at 60. In a down market it is negative at every horizon.
+- **On a top-20% label the score helps in both regimes**: rate of the label below (base 20.4%) by score bucket: under 20: 19.6% (down) / 19.1% (up); 40–60: 23.5% / 21.6%; 60+: 27.0% / 25.3%.
+
+Every number above was found by looking at the data, with several variants tried; none is a result.
+
+## Decisions (user, 2026-11-30)
+
+- **Holding period: 20 sessions.** Entry at the open of t+1, exit at the close of t+20 at the latest (the exit rule below can end it sooner).
+- **Label `top20_20`**: true when that return is above the 80th percentile of the session's universe (the screen's liquid symbols of t), **or** at least +20%. A top-20% symbol in a falling market is still strong against the market: that risk is accepted. (The +20% leg adds almost nothing: 97.9% of +20% rows are already in the top 20%.) The label is what the deciders are asked and scored on; the exit rule is measured apart (step 5).
+- **Everything moves to 20 sessions**: no 5-session label, outcome or question is kept.
+- **The entry setup is an input, not a filter.** Candidates stay score ≥ `MIN_SCORE` (about 34 a session in the panel); every decider sees the setup, and the LLM and Jev prompts tell them to **prefer** the symbols that meet it:
+  - daily MACD (12, 26, 9) crossed above its signal **within the last 2 sessions** and still above (`CROSS_SESSIONS = 2`): the market settles T+2.5, so a share bought on t+1 can first be sold on the afternoon of t+3, and an early entry leaves room for a stop;
+  - weekly MACD low and turning up: the MACD line below 0, and the histogram ≤ 0 and higher than the week before. Weekly bars are the completed weeks (Monday to Friday) up to t, built from `vn_stock_prices`.
+- **Exit rule** (strategy, not label; **later**, user 2026-11-30: the system only recommends buys, whoever buys manages the sale): sell when the return from the entry reaches **+15% on a close** (75% of the +20% target), or when a **distribution phase** starts, whichever comes first; otherwise at the close of t+20. Never before the shares arrive (afternoon of t+3).
+- No market-regime filter; results are also reported split by regime.
+
+## Hypotheses (fixed before the test)
+
+- **H1**: among candidates with score ≥ 40, the rate of `top20_20` is above the **session's own base rate**: the share of `top20_20` over the whole universe of that session, computed, not taken as 20% (the +20% leg and ties at the percentile move it).
+- **H2**: among those candidates, the ones that meet the entry setup reach `top20_20` more often than the others. Exploration, cross within 5 sessions: 31.8% (173 rows) against 22.8% for score ≥ 40 alone; within 2 sessions: 30.9% (68 rows, 0.18 a session; none in the first half of the panel). The daily cross alone (within 2 sessions, 4.6 a session) does not: 22.1%.
+- **H3** (secondary): candidates with the daily cross but the weekly histogram already > 0 do worse than H2 (exploration, cross within 5: mean −3.4%, median −4.9%; within 2: −3.7%, −5.0%).
+- **H4**: the deciders' `buy` beats the base rate of the candidates on `top20_20`, per decider, against the baselines "every candidate" and "the top 5 by score".
+
+The test: forward, one look, after about 12 non-overlapping 20-session periods (about one year), per-period rate minus the base rate with a t-statistic on non-overlapping periods. Every row of the panel up to 2026-11-27 has been looked at, so no historical hold-out is left. H2 will have few rows (0.18 a session): its test may need longer, or be read as a sanity check only.
+
+## Checklist
+
+### 1. Outcome, label and migration
+- [ ] `libs/decision/outcome.py`: `HORIZON = 20`, the label `top20_20` (entry at the open of t+1, the close of t+20, the session percentile over the screen's universe of t, or +20%); `TARGET` and `MAX_MOVE` reviewed for 20 sessions.
+- [ ] Migration on `vn_stock_decisions`: drop `return_5`; add `return_20`, `percentile_20` and `hit10_20` (nullable; `hit10_20` is the forecast deciders' event, close of t+20 ≥ 1.10 × close of t), `percentile_20` with `ck_vn_stock_decisions_percentile_20` (0 to 1) in the migration and the model, and a test that Postgres refuses a bad value; `hit` keeps its name and now means `top20_20`, emptied by the migration. Nothing is lost: a 5-session return can be recomputed from `vn_stock_prices`, and the rows decided under the 5-session question keep their prompt version in `input`, so they stay apart in the report.
+- [ ] The outcome job fills them once t+20 is stored, also for the rows decided before the migration.
+- [ ] The label in the panel (`panel.LABELS`, `research/export_features.py`) and the name `hit_3pct_5` in `tabular.py` and `panel.py` become `top20_20`.
+
+### 2. Weekly bars and the setup inputs
+- [ ] One `weekly_bars(daily) -> list[Bar]` (completed weeks only), used by the candidates and by the panel.
+- [ ] The setup as values, not booleans: daily `macd_minus_signal`, `sessions_since_macd_cross`; weekly `w_macd`, `w_macd_hist`, `w_macd_hist_change`, `w_rsi14`, `w_close_location`, `w_volume_ratio`; plus one `entry_setup` flag (the rule above) for the prompts and the report.
+- [ ] In `panel.EXTRA` (tabular deciders, research export) and on `Candidate` (LLM, Jev, forecast).
+
+### 3. Deciders
+- [ ] LLM and Jev: the question becomes `top20_20`; the prompt says to prefer the symbols with `entry_setup`, and explains it; the candidate carries 52 weekly bars beside the 60 daily ones; `PROMPT_VERSION` and `QUESTION_VERSION` bumped (texts at `libs/decision/llm.py` and `libs/decision/jev.py`).
+- [ ] LLM and Jev also get each candidate's **score of its last 20 sessions** and a **score trend** (user, 2026-11-30): whether the symbol is getting stronger or weaker by its score. The trend as numbers the prompt explains: the change of the score over 5 and over 20 sessions, and the slope of a straight line through the 20 scores, plus one word (`rising`, `flat`, `falling`) from a threshold fixed in the code. Source: `vn_stock_rankings` keeps a score only for the sessions the symbol passed the liquidity screen, and only since 2026-11-11, so a symbol has gaps and few sessions at first; the panel's `score` (`libs/decision/panel.py`, `build_panel`) is computed for every session from `vn_stock_prices` and has none. Use the panel's, or backfill `vn_stock_rankings`; decide when building. Bump `PROMPT_VERSION` and `QUESTION_VERSION` with it.
+- [ ] Tabular (logistic, LightGBM, TabICL): trained on `top20_20` with the new inputs.
+- [ ] Forecast (Chronos-2, TiRex-2, Kronos-base): they forecast one symbol's own path, so they cannot see the session's percentile; they answer with a **fixed threshold of +10%** (user, 2026-11-30: half of the +20% target; +5%, the median session cutoff, is too little for 20 sessions): probability = P(close of t+20 ≥ 1.10 × close of t), `TARGET_FORECAST = 0.10`. The base is the **close of t**, as `threshold()` in `libs/decision/forecast.py` takes it today: Chronos-2 and TiRex-2 forecast closes only and cannot give the open of t+1. So this probability has its own event, `hit10_20` (close of t+20 against close of t), stored next to `top20_20` and scored apart (step 5). The session cutoff of the top 20% varied from −6.9% to +24.7% (median +4.9%, above +10% in 20% of the sessions). The two are **different events, not nested**: `hit10_20` asks whether the close reaches 110% of the close of t, `top20_20` asks for the session rank from the open of t+1, so a symbol can meet either one without the other (+11% in a session whose cutoff is +15% is `hit10_20` only; +5% in one whose cutoff is +3% is `top20_20` only). **Buy when that probability ≥ 0.4** (user, 2026-11-30; `forecast.py`'s threshold is 0.5 today), and step 9 also judges them by rank (the top K of a session). **20 daily steps** (user, 2026-11-30), on the same 260 daily bars of `vn-stock-history`, no weekly series for these three.
+
+### 4. Message
+- [ ] The step-7 CSV (and later the Telegram message) shows `entry_setup` per symbol.
+- [ ] **Score colours** in every report (user, 2026-11-30), the same bands everywhere:
+
+  | Score | Colour |
+  |---|---|
+  | under 20 | blue |
+  | 20 to under 40 | red |
+  | 40 to under 60 | yellow |
+  | 60 to under 70 | light green |
+  | 70 to under 80 | dark green |
+  | 80 and more | purple |
+
+  One function maps a score to its band (a lower bound belongs to the band it starts). Telegram's HTML has no text colour, so the message shows the band as a coloured mark before the score; light and dark green need two marks that read apart (for example 🟢 and 🟩): choose when building step 7's Telegram send. The CSV gets a `band` column.
+
+### 5. Measure
+- [ ] The Phase 2 step 9 report on `top20_20` (H1 to H4), per non-overlapping 20-session period, split by regime.
+- [ ] Calibration and Brier score of each decider against **the event its probability is for**: `top20_20` for the LLM, Jev and the tabular deciders; `hit10_20` for the forecast deciders, never `top20_20` (a +5% return can be `top20_20` in a falling market and still miss +10%). Their `buy` is also counted on `top20_20` for H4, as a hit rate only.
+
+### Later: exit rule (not planned yet, user 2026-11-30)
+- [ ] Define a **distribution phase** before measuring it. Starting point, the project's own distribution day (`features.no_distribution_day`, indicator #21: a session that falls ≥ 3% on volume ≥ 1.5× the 20-session average); candidates for the phase: two such days within 5 sessions, or a weekly close under the 10-week average. To fix before the test, not after.
+- [ ] The strategy return per `buy`: the exit rule applied to the daily bars from the open of t+1, against holding to t+20. The sale price must be one an order could get: a signal is known only once its close is printed, so it sells at the **open of the next session**; a signal on t+1 or t+2 sells at the close of t+3, the first price after the shares arrive. With no exit before, the sale at the **close of t+20** is fixed in advance: a signal first seen at the close of t+20 or later never moves it to t+21. Holding to t+20 sells at the close of t+20 too, as the label does. A −7% stop on the daily close did not help in the exploration.
+
+## Open questions
+
+None (2026-11-30).
