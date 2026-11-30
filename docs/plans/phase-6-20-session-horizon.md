@@ -50,11 +50,24 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
 
 ### 3. Deciders
 - [ ] LLM and Jev: the question becomes `top20_20`; the prompt says to prefer the symbols with `entry_setup`, and explains it; the candidate carries 52 weekly bars beside the 60 daily ones; `PROMPT_VERSION` and `QUESTION_VERSION` bumped (texts at `libs/decision/llm.py` and `libs/decision/jev.py`).
+- [ ] LLM and Jev also get each candidate's **score of its last 20 sessions** and a **score trend** (user, 2026-11-30): whether the symbol is getting stronger or weaker by its score. The trend as numbers the prompt explains: the change of the score over 5 and over 20 sessions, and the slope of a straight line through the 20 scores, plus one word (`rising`, `flat`, `falling`) from a threshold fixed in the code. Source: `vn_stock_rankings` keeps a score only for the sessions the symbol passed the liquidity screen, and only since 2026-11-11, so a symbol has gaps and few sessions at first; the panel's `score` (`libs/decision/panel.py`, `build_panel`) is computed for every session from `vn_stock_prices` and has none. Use the panel's, or backfill `vn_stock_rankings`; decide when building. Bump `PROMPT_VERSION` and `QUESTION_VERSION` with it.
 - [ ] Tabular (logistic, LightGBM, TabICL): trained on `top20_20` with the new inputs.
 - [ ] Forecast (Chronos-2, TiRex-2, Kronos-base): they forecast one symbol's own path, so they cannot see the session's percentile; they answer with a **fixed threshold of +10%** (user, 2026-11-30: half of the +20% target; +5%, the median session cutoff, is too little for 20 sessions): probability = P(return of 20 sessions ≥ +10%), `TARGET_FORECAST = 0.10`. The session cutoff of the top 20% varied from −6.9% to +24.7% (median +4.9%, above +10% in 20% of the sessions), so +10% is stricter than the label. **Buy when that probability ≥ 0.4** (user, 2026-11-30; `forecast.py`'s threshold is 0.5 today), and step 9 also judges them by rank (the top K of a session). **20 daily steps** (user, 2026-11-30), on the same 260 daily bars of `vn-stock-history`, no weekly series for these three.
 
 ### 4. Message
 - [ ] The step-7 CSV (and later the Telegram message) shows `entry_setup` per symbol.
+- [ ] **Score colours** in every report (user, 2026-11-30), the same bands everywhere:
+
+  | Score | Colour |
+  |---|---|
+  | under 20 | blue |
+  | 20 to under 40 | red |
+  | 40 to under 60 | yellow |
+  | 60 to under 70 | light green |
+  | 70 to under 80 | dark green |
+  | 80 and more | purple |
+
+  One function maps a score to its band (a lower bound belongs to the band it starts). Telegram's HTML has no text colour, so the message shows the band as a coloured mark before the score; light and dark green need two marks that read apart (for example 🟢 and 🟩): choose when building step 7's Telegram send. The CSV gets a `band` column.
 
 ### 5. Measure
 - [ ] The Phase 2 step 9 report on `top20_20` (H1 to H4), per non-overlapping 20-session period, split by regime.
