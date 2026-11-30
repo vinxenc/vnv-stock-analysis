@@ -37,7 +37,9 @@ REVISIONS = {
 }
 
 Series = list[list[Bar]]
-Forecast = Callable[[Series], list[float]]  # bars of each candidate -> P(close(t+5) >= close(t) * (1 + TARGET))
+# bars of each candidate -> its P(close(t+5) >= close(t) * (1 + TARGET)) and the step-5 forecast it came from, stored in
+# `input` so the forecast itself can be scored later (MAE against the random walk, Phase 4)
+Forecast = Callable[[Series], list[tuple[float, dict]]]
 logger = LogxideLogger("forecast_decider")
 
 
@@ -45,6 +47,13 @@ def above(levels: list[float] | tuple[float, ...], values: np.ndarray, threshold
     """P(value >= threshold) from the quantiles `values` at `levels`: 1 minus the level where the threshold falls,
     interpolated, clipped to the outermost levels (beyond them the model says nothing more)."""
     return float(1 - np.interp(threshold, np.sort(values), levels))
+
+
+def from_quantiles(levels: list[float] | tuple[float, ...], values: np.ndarray, bars: list[Bar]) -> tuple[float, dict]:
+    """The probability of buy and the step-5 quantiles it was read from (level -> close)."""
+    values = np.sort(np.asarray(values, dtype=float))
+    quantiles = {f"{level:g}": round(float(value), 6) for level, value in zip(levels, values, strict=True)}
+    return above(levels, values, threshold(bars)), {"quantiles_5": quantiles}
 
 
 def threshold(bars: list[Bar]) -> float:
@@ -58,7 +67,7 @@ def _torch() -> None:
     torch.manual_seed(0)  # Kronos samples; the others are deterministic
 
 
-def chronos(series: Series) -> list[float]:  # pragma: no cover (torch: the live test)
+def chronos(series: Series) -> list[tuple[float, dict]]:  # pragma: no cover (torch: the live test)
     import pandas as pd
     from chronos import Chronos2Pipeline
 
@@ -81,12 +90,10 @@ def chronos(series: Series) -> list[float]:  # pragma: no cover (torch: the live
     )
     last = out.groupby("id").tail(1).set_index("id")
     columns = [str(level) for level in CHRONOS_LEVELS]
-    return [
-        above(CHRONOS_LEVELS, last.loc[i, columns].to_numpy(float), threshold(bars)) for i, bars in enumerate(series)
-    ]
+    return [from_quantiles(CHRONOS_LEVELS, last.loc[i, columns].to_numpy(float), bars) for i, bars in enumerate(series)]
 
 
-def tirex(series: Series) -> list[float]:  # pragma: no cover (torch: the live test)
+def tirex(series: Series) -> list[tuple[float, dict]]:  # pragma: no cover (torch: the live test)
     import torch
     from tirex2 import TimeseriesType, load_model
 
@@ -102,10 +109,10 @@ def tirex(series: Series) -> list[float]:  # pragma: no cover (torch: the live t
         for bars in series
     ]
     out = model.forecast(inputs, prediction_length=HORIZON, output_type="numpy")
-    return [above(levels, np.asarray(f)[0, :, -1], threshold(bars)) for f, bars in zip(out, series, strict=True)]
+    return [from_quantiles(levels, np.asarray(f)[0, :, -1], bars) for f, bars in zip(out, series, strict=True)]
 
 
-def kronos(series: Series) -> list[float]:  # pragma: no cover (torch: the live test)
+def kronos(series: Series) -> list[tuple[float, dict]]:  # pragma: no cover (torch: the live test)
     """The share of KRONOS_PATHS sampled paths whose fifth close reaches the threshold. Kronos averages the samples of
     one call, so each path is its own call with `sample_count=1`."""
     import pandas as pd
@@ -131,7 +138,7 @@ def kronos(series: Series) -> list[float]:  # pragma: no cover (torch: the live 
         dates = pd.Series(pd.to_datetime(frame["date"]))
         past.append(dates)
         future.append(pd.Series(pd.bdate_range(dates.iloc[-1] + pd.offsets.BDay(), periods=HORIZON)))
-    hits = np.zeros(len(series))
+    closes: list[list[float]] = [[] for _ in series]  # each path's fifth close
     by_length: dict[int, list[int]] = {}  # `predict_batch` needs one history length per batch
     for index, bars in enumerate(series):
         by_length.setdefault(len(bars), []).append(index)
@@ -140,8 +147,12 @@ def kronos(series: Series) -> list[float]:  # pragma: no cover (torch: the live 
             pick = [frames[i] for i in indexes], [past[i] for i in indexes], [future[i] for i in indexes]
             paths = predictor.predict_batch(*pick, pred_len=HORIZON, T=1.0, top_p=0.9, sample_count=1, verbose=False)
             for i, path in zip(indexes, paths, strict=True):
-                hits[i] += path["close"].iloc[-1] >= threshold(series[i])
-    return (hits / KRONOS_PATHS).tolist()
+                closes[i].append(float(path["close"].iloc[-1]))
+    return [
+        # compared unrounded: only the stored copy is rounded
+        (float(np.mean(np.array(paths) >= threshold(bars))), {"paths_5": [round(close, 6) for close in paths]})
+        for paths, bars in zip(closes, series, strict=True)
+    ]
 
 
 class ForecastDecider(BaseDecider):
@@ -162,15 +173,15 @@ class ForecastDecider(BaseDecider):
             if not bars or bars[-1].date != session:
                 raise RuntimeError(f"{self.model_name}: {candidate.symbol} has no bar on {session}")
             series.append(bars[-BARS:])
-        probabilities = self.forecast(series) if series else []
+        answers = self.forecast(series) if series else []
         self.log.info("%s: %d candidates forecast for %s", self.model_name, len(series), session)
         return {
             candidate.symbol: Decision(
                 decision=Verdict.BUY if probability >= BUY else Verdict.SKIP,
                 probability=probability,
-                input={"bars": len(bars), "first_bar": str(bars[0].date), "close": bars[-1].close},
+                input={"bars": len(bars), "first_bar": str(bars[0].date), "close": bars[-1].close, **forecast},
             )
-            for candidate, bars, probability in zip(candidates, series, probabilities, strict=True)
+            for candidate, bars, (probability, forecast) in zip(candidates, series, answers, strict=True)
         }
 
 

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from libs.decision.candidates import Bar
-from libs.decision.forecast import BARS, ForecastDecider, above, threshold
+from libs.decision.forecast import BARS, ForecastDecider, above, from_quantiles, threshold
 from libs.decision.models import Decider, Verdict
 from tests.libs.decision.fakes import DAY, write_history
 from tests.libs.decision.test_llm import Messages, candidates
@@ -37,7 +37,7 @@ def test_one_decision_per_candidate_from_the_bars_up_to_the_session(tmp_path: Pa
 
     def forecast(series: list[list[Bar]]) -> list[float]:
         seen.extend(series)
-        return [0.62, 0.2]
+        return [(0.62, {"quantiles_5": {"0.5": 21.0}}), (0.2, {"paths_5": [19.5, 20.1]})]
 
     decider = ForecastDecider("fake/forecast", forecast, tmp_path, Messages())
     decisions = decider.decide_all(DAY, picked)
@@ -46,14 +46,16 @@ def test_one_decision_per_candidate_from_the_bars_up_to_the_session(tmp_path: Pa
     assert all(bars[-1].date == DAY for bars in seen)
     assert (decisions["HPG"].decision, decisions["HPG"].probability) == (Verdict.BUY, 0.62)
     assert (decisions["FPT"].decision, decisions["FPT"].reason) == (Verdict.SKIP, None)
-    assert decisions["HPG"].input == {"bars": BARS, "first_bar": str(seen[0][0].date), "close": seen[0][-1].close}
+    hpg = {"bars": BARS, "first_bar": str(seen[0][0].date), "close": seen[0][-1].close, "quantiles_5": {"0.5": 21.0}}
+    assert decisions["HPG"].input == hpg  # the forecast itself is stored, so it can be scored later
+    assert decisions["FPT"].input["paths_5"] == [19.5, 20.1]
 
 
 def test_a_candidate_without_a_bar_on_the_session_fails(tmp_path: Path) -> None:
     picked = candidates(tmp_path, "HPG")
     write_history(tmp_path, "HPG", end=DAY - dt.timedelta(days=1))  # its history now ends the day before
     with pytest.raises(RuntimeError, match="HPG has no bar on"):
-        ForecastDecider("fake/f", lambda s: [0.5] * len(s), tmp_path, Messages()).decide_all(DAY, picked)
+        ForecastDecider("fake/f", lambda s: [(0.5, {})] * len(s), tmp_path, Messages()).decide_all(DAY, picked)
 
 
 def test_no_candidate_forecasts_nothing(tmp_path: Path) -> None:
@@ -61,3 +63,10 @@ def test_no_candidate_forecasts_nothing(tmp_path: Path) -> None:
         raise AssertionError("not called")
 
     assert ForecastDecider("fake/f", forecast, tmp_path, Messages()).decide_all(DAY, []) == {}
+
+
+def test_from_quantiles_keeps_the_sorted_forecast_and_reads_the_probability() -> None:
+    bar = Bar(date=DAY, open=100, high=100, low=100, close=100, volume=1)
+    probability, forecast = from_quantiles(LEVELS, [106, 100, 103], [bar])
+    assert probability == pytest.approx(0.5)
+    assert forecast == {"quantiles_5": {"0.1": 100.0, "0.5": 103.0, "0.9": 106.0}}
