@@ -1,5 +1,5 @@
 """An experimental decider of Phase 2 step 5b (user, 2026-11-29): Kronos-base's sampled paths of the next 5 bars
-(vendored, `libs/vendor/kronos/`), buy when P(+3% in 5 sessions) >= 0.5.
+(vendored, `libs/vendor/kronos/`), buy when P(+3% in 5 sessions) >= 0.35 (`BUY_THRESHOLD`).
 
 Usage: uv run --group forecast python -m scripts.vn_stock_kronos_decision [input_json]
 Default: out/vn_stock_decision_input.json. Needs $DATABASE_URL (to store the answers) and the history in

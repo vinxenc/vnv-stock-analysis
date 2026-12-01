@@ -1,5 +1,5 @@
 """An experimental decider of Phase 2 step 5b (user, 2026-11-29): Phase 3's L2 logistic regression on `top20_20`, 35
-inputs z-scored per session, buy when P(top20_20) >= 0.5.
+inputs z-scored per session, buy when P(top20_20) >= 0.35 (`BUY_THRESHOLD`).
 
 Usage: uv run --group tabular python -m scripts.vn_stock_logistic_decision [input_json]
 Default: out/vn_stock_decision_input.json. Needs $DATABASE_URL (the panel is rebuilt from the stored prices up to the

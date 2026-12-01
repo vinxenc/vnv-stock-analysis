@@ -165,7 +165,7 @@ def volatility_check(df: pd.DataFrame, predicted: dict[str, pd.DataFrame], label
     quintile = (vol.groupby("date")["pred"].rank(pct=True) * 5).clip(upper=4.999).astype(int) + 1
     shares = vol.groupby(quintile.rename("quintile")).agg(
         hit=("top20_20", "mean"),
-        drop_3pct=("fwd_return_20", lambda r: (r <= -0.03).mean()),
+        drop_10pct=("fwd_return_20", lambda r: (r <= -0.10).mean()),  # the mirror of hit10_20
         ret=("fwd_return_20", "mean"),
     )
     return [

@@ -141,7 +141,10 @@ def self_check(df: pd.DataFrame) -> None:
     oracle = walk_forward(df, lambda _train, test: test["fwd_return_20"])
     assert (dates[(dates > oracle["date"].max())] < HOLDOUT_START).sum() == HORIZON
     report = evaluate(oracle)["universe"]
-    assert report["ic_mean"] > 0.999 and report["auc_hit"] > 0.999, report
+    assert report["ic_mean"] > 0.999, report
+    # top20_20 is a rank within each session, so a perfect return oracle is no perfect hit oracle pooled over sessions
+    labelled = evaluate(walk_forward(df, lambda _train, test: test["top20_20"]))["universe"]
+    assert labelled["auc_hit"] > 0.999, labelled
     flat = walk_forward(df, lambda train, test: pd.Series(train["top20_20"].mean(), index=test.index))
     assert abs(evaluate(flat, probability=True)["universe"]["brier_skill"]) < 1e-9
 

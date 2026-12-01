@@ -145,7 +145,7 @@ Rules for all six:
 - **The configuration is in `model_name`**, so a later change is a new `model_name` and two configurations never share a history.
 - **The weights are pinned** to the Hugging Face commits tested on 2026-11-29 (`REVISIONS` in `libs/decision/forecast.py`, `TABICL_REVISION` in `libs/decision/tabular.py`; PR #45 review): a new revision is a new configuration, so a new `model_name`.
 - Logistic and LightGBM choose C and the rounds from inner folds; a session whose training rows span fewer than two calendar months has none and fails (only a backtest that starts near the panel's start can meet it).
-- `decision` = `buy` when `probability >= 0.5`, the model's own threshold until step 9 sets one from the stored probabilities; `reason` null. Since 2026-12-01 (user): `BUY_THRESHOLD = 0.35` in `libs/decision/base.py`, for every decider.
+- `decision` = `buy` when `probability >= BUY_THRESHOLD`, 0.35 for every decider (user, 2026-12-01; `libs/decision/base.py`), until step 9 sets one per decider from the stored probabilities; `reason` null.
 - Each decider has its own script (`vn_stock_llm_decision.main` with its decider, as Jev) and its own job, `needs: vn_stock_decision_filter` only, in the `notification` `needs`.
 - Kinds: the three tabular models are `tabular`; the three forecasters a new kind **`forecast`** (migration `0011`, CHECK `ck_vn_stock_decisions_decider` dropped and recreated, `Decider.FORECAST`, the bad-value test, `CLAUDE.md`).
 - Dependencies: groups `tabular` (scikit-learn, lightgbm), `tabicl` (exists), `forecast` (chronos-forecasting, tirex-2, Kronos's needs), torch from the CPU index on Linux; `setup-env` gets a `groups` input (each name a `--group`, joined into the cache suffix) so only these jobs install them.
@@ -154,9 +154,9 @@ The six configurations, fixed before any of it runs:
 
 | `model_name` | Kind | What it is |
 |---|---|---|
-| `sklearn/logistic-hit_3pct_5-35` | tabular | Phase 3's L2 logistic on `hit_3pct_5`, 35 inputs z-scored per session over every row of the session (the whole universe, not the candidates: review-debt item 13), C from `C_GRID` by the log loss of the last 3 training months (inner folds with the same `HORIZON` gap), trained on every labelled row from the panel's start; retrained on every run (no stored model, no table) |
-| `lightgbm/hit_3pct_5-35` | tabular | Phase 3's LightGBM (`LGB_PARAMS`) on the 35 raw inputs, rounds from the inner folds' early stopping, probability = the isotonic map of the inner folds' predictions; same window, retrained on every run |
-| `tabicl/v2-90-sessions` | tabular | step 5's configuration: context = the last 90 sessions of the window above, 35 raw inputs, `tabicl` 2.2.0 defaults on CPU, KV cache, 2 threads |
+| `sklearn/logistic-top20_20-35` (`sklearn/logistic-hit_3pct_5-35` until Phase 6 step 1) | tabular | Phase 3's L2 logistic on `top20_20` (`hit_3pct_5` before), 35 inputs z-scored per session over every row of the session (the whole universe, not the candidates: review-debt item 13), C from `C_GRID` by the log loss of the last 3 training months (inner folds with the same `HORIZON` gap), trained on every labelled row from the panel's start; retrained on every run (no stored model, no table) |
+| `lightgbm/top20_20-35` (`lightgbm/hit_3pct_5-35` until Phase 6 step 1) | tabular | Phase 3's LightGBM (`LGB_PARAMS`) on the 35 raw inputs, rounds from the inner folds' early stopping, probability = the isotonic map of the inner folds' predictions; same window, retrained on every run |
+| `tabicl/v2-90-sessions-top20_20` (`tabicl/v2-90-sessions` until Phase 6 step 1) | tabular | step 5's configuration: context = the last 90 sessions of the window above, 35 raw inputs, `tabicl` 2.2.0 defaults on CPU, KV cache, 2 threads |
 | `amazon/chronos-2` | forecast | the last 260 closes, 5 steps ahead; P = 1 − the quantile level at which the step-5 forecast crosses `close(t) × 1.03`, interpolated over its quantile levels and clipped to the outermost ones |
 | `NX-AI/TiRex-2` | forecast | the same rule on its 9 quantiles (0.1 to 0.9), so P lies in [0.1, 0.9] |
 | `NeoQuasar/Kronos-base` | forecast | OHLCV of the last 260 bars, `KronosPredictor` (max context 512), 20 sampled paths (`sample_count=1`, 20 calls, `T=1.0`, `top_p=0.9`); P = the share of paths whose step-5 close is at least `close(t) × 1.03` (steps of 0.05). Code vendored from `shiyu-coder/Kronos` at `67b630e` (`model/`, MIT, user, 2026-11-29), outside the coverage and ruff paths |
@@ -213,7 +213,7 @@ The query rows of the tabular models are the panel's rows of `t` for the candida
 
 ### 9. Measure, then adjust
 
-Moved to [tech-debt.md](tech-debt.md) (user, 2026-12-01): to build later, on Phase 6's `top20_20`.
+Moved to [tech-debt.md](tech-debt.md) (user, 2026-12-01): to build later, on Phase 6's `top20_20`. **The checklist below is historical**: it was written for `hit_3pct_5` (+3% in 5 sessions, a t-statistic on every fifth session). The report is built as [Phase 6 step 5](phase-6-20-session-horizon.md) says: `top20_20` (and `hit10_20` for the forecast deciders), against each session's own base rate, with a t-statistic on non-overlapping 20-session periods; the threshold questions below still apply, with 0.35 as the starting point.
 
 **Gate** (the plan review of 2026-11-14, every item closed by 2026-11-29): this step needed review-debt items 2, 3 and 8 settled first, and they are (item 1 is in the text below since #33): the deciders are compared on the same population, with a bar that fits `hit_3pct_5`, and TabICL's prerequisites are decided. The threshold reminder below records a question to answer when the step starts; writing it down did not start the step.
 

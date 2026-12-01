@@ -13,8 +13,13 @@ right):
   forecast closes only, from the close of t).
 
 The universe of t is the screen's (`scripts/vn_stock_screen.py`, replayed by `panel.replay`): a traded bar on t and an
-average `close × volume` over the symbol's last TURNOVER_SESSIONS rows up to t of at least MIN_TURNOVER. Only its
-symbols with an outcome (the rules below) are ranked.
+average `close × volume` over the symbol's last TURNOVER_SESSIONS rows up to t of at least MIN_TURNOVER. `_FILL` also
+counts every symbol decided on t: the screen kept it, even if bars re-stored since (adjusted for a dividend) now put it
+just under MIN_TURNOVER. Only the symbols with an outcome (the rules below) are ranked.
+
+The rank of a symbol depends on the others of its session, so a bar stored late (a backfill) can change labels already
+filled. `_FILL` therefore recomputes every decision of the last REFRESH_SESSIONS stored sessions on each run and writes
+the ones that changed; an older decision is final, filled or not.
 
 The label has two forms that must change together: `_FILL` (SQL, the decisions) and `outcome` plus `rank` (Python, the
 feature panel, whose 34,000 rows the SQL would not scale to). `tests/libs/decision/test_panel.py` checks that both give
@@ -39,9 +44,12 @@ TARGET_FORECAST = Decimal("0.10")  # hit10_20
 # One-day moves, so the same at any horizon: beyond HOSE's ±7% band (with a margin to keep a ceiling close) a change is
 # an ex-rights date on adjusted prices, where t and t+HORIZON are adjusted as of different days.
 MAX_MOVE = 0.075
+REFRESH_SESSIONS = 2 * HORIZON  # a decision is due HORIZON sessions after t, then refreshed for HORIZON more
 
+# the oldest and the newest of the last REFRESH_SESSIONS stored sessions
 _RANGE = text(
-    "SELECT (SELECT min(date) FROM vn_stock_decisions WHERE hit IS NULL), (SELECT max(date) FROM vn_stock_prices)"
+    "SELECT min(date), max(date)"
+    " FROM (SELECT DISTINCT date FROM vn_stock_prices ORDER BY date DESC LIMIT :refresh) AS recent"
 )
 
 # A symbol has an outcome only when it has a bar on t and on each of the HORIZON sessions after it, none of them moving
@@ -50,8 +58,8 @@ _RANGE = text(
 # from the stored dates, which would stretch the window by one. The returns and the rank are computed in numeric, so a
 # return exactly on a bound is a hit and the Python form gives the same answer.
 _FILL = text(f"""
-WITH pending AS (
-    SELECT date, symbol, model_name FROM vn_stock_decisions WHERE hit IS NULL
+WITH pending AS (  -- every decision still refreshed, with its stored outcome (the snapshot before the UPDATE)
+    SELECT date, symbol, model_name, hit FROM vn_stock_decisions WHERE date >= CAST(:first AS date)
 ),
 sessions AS (
     SELECT date, row_number() OVER (ORDER BY date) AS n
@@ -83,7 +91,8 @@ bars AS (
 universe AS (
     SELECT complete.*, start.symbol, start.close AS base
     FROM complete JOIN bars start ON start.date = complete.t
-    WHERE start.volume > 0 AND start.turnover >= :min_turnover
+    WHERE (start.volume > 0 AND start.turnover >= :min_turnover)
+       OR EXISTS (SELECT 1 FROM pending WHERE pending.date = complete.t AND pending.symbol = start.symbol)
 ),
 whole AS (
     SELECT universe.t, universe.symbol
@@ -108,30 +117,47 @@ ranked AS (
         count(*) OVER (PARTITION BY t) - 1 AS others
     FROM known
 ),
-filled AS (
-    UPDATE vn_stock_decisions AS d
-    SET return_20 = ranked.return_20::float8,
-        percentile_20 = CASE WHEN ranked.others = 0 THEN 0 ELSE ranked.below::float8 / ranked.others END,
-        hit = ranked.below > (1 - CAST(:top_share AS numeric)) * ranked.others
-            OR ranked.return_20 >= CAST(:big_move AS numeric),
-        hit10_20 = ranked.move_20 >= CAST(:target_forecast AS numeric)
+labels AS (
+    SELECT t, symbol,
+        return_20::float8 AS return_20,
+        CASE WHEN others = 0 THEN 0 ELSE below::float8 / others END AS percentile_20,
+        below > (1 - CAST(:top_share AS numeric)) * others OR return_20 >= CAST(:big_move AS numeric) AS hit,
+        move_20 >= CAST(:target_forecast AS numeric) AS hit10_20
     FROM ranked
-    WHERE (d.date, d.symbol) = (ranked.t, ranked.symbol) AND d.hit IS NULL
-    RETURNING 1
+),
+written AS (
+    UPDATE vn_stock_decisions AS d
+    SET return_20 = labels.return_20, percentile_20 = labels.percentile_20, hit = labels.hit,
+        hit10_20 = labels.hit10_20
+    FROM labels
+    WHERE (d.date, d.symbol) = (labels.t, labels.symbol)
+      AND d.date >= CAST(:first AS date)
+      AND (d.return_20, d.percentile_20, d.hit, d.hit10_20)
+          IS DISTINCT FROM (labels.return_20, labels.percentile_20, labels.hit, labels.hit10_20)
+    RETURNING d.date, d.symbol, d.model_name
 )
-SELECT (SELECT count(*) FROM filled) AS filled,
-    (SELECT count(*) FROM pending JOIN days ON days.t = pending.date) AS due
+SELECT
+    (SELECT count(*) FROM written JOIN pending USING (date, symbol, model_name) WHERE pending.hit IS NULL) AS filled,
+    (SELECT count(*) FROM written JOIN pending USING (date, symbol, model_name) WHERE pending.hit IS NOT NULL)
+        AS refreshed,
+    (SELECT count(*) FROM pending JOIN days ON days.t = pending.date WHERE pending.hit IS NULL) AS due
 """)
 
 
-def fill_outcomes(connection: Connection, is_working_day: Callable[[dt.date], bool]) -> tuple[int, int]:
-    """Fill `return_20`, `percentile_20`, `hit` and `hit10_20` of every decision whose outcome is known. Returns
-    (filled, due but left empty).
+class Counts(NamedTuple):
+    filled: int  # empty before, filled now
+    refreshed: int  # filled before, changed by a bar stored since (the session's ranking moved)
+    left_empty: int  # due, still empty: a missing bar or session, a move beyond the band
+
+
+def fill_outcomes(connection: Connection, is_working_day: Callable[[dt.date], bool]) -> Counts:
+    """Fill, or refresh, `return_20`, `percentile_20`, `hit` and `hit10_20` of every decision of the last
+    REFRESH_SESSIONS stored sessions whose outcome is known.
 
     `is_working_day` is the holiday calendar (the script passes `scripts.vn_holiday`'s); it only guards against a
     missing session: t+HORIZON itself is counted in the stored dates.
     """
-    first, last = connection.execute(_RANGE).one()
+    first, last = connection.execute(_RANGE, {"refresh": REFRESH_SESSIONS}).one()
     days = [first + dt.timedelta(days=i) for i in range((last - first).days + 1)] if first and last else []
     params = {
         "horizon": HORIZON,
@@ -141,10 +167,11 @@ def fill_outcomes(connection: Connection, is_working_day: Callable[[dt.date], bo
         "big_move": BIG_MOVE,
         "target_forecast": TARGET_FORECAST,
         "working_days": [day for day in days if is_working_day(day)],
+        "first": first,
         "last": last,
     }
-    filled, due = connection.execute(_FILL, params).one()
-    return filled, due - filled
+    filled, refreshed, due = connection.execute(_FILL, params).one()
+    return Counts(filled, refreshed, due - filled)
 
 
 def _numeric(value: float) -> Decimal:

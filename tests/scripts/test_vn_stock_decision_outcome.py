@@ -13,7 +13,7 @@ def test_reports_the_counts(tmp_path: Path, engine: Engine, monkeypatch: pytest.
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     assert main() == 0  # no engine: $DATABASE_URL's
-    assert "1 filled, 0 due but left empty" in summary.read_text(encoding="utf-8")
+    assert "1 filled, 0 refreshed" in summary.read_text(encoding="utf-8")
 
 
 def test_a_failed_update_does_not_print_the_row(engine: Engine) -> None:

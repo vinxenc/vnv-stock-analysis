@@ -8,16 +8,17 @@ from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from pydantic import field_validator
 
 from libs.analysis.models import Model
-from libs.decision.base import BaseDecider, Decision, verdict
+from libs.decision.base import BUY_THRESHOLD, BaseDecider, Decision, verdict
 from libs.decision.candidates import Candidate
 from libs.decision.models import Decider, Verdict
 from libs.llm import Completion, LLMProvider
 from libs.logger import Logger, LogxideLogger
 
-PROMPT_VERSION = 2  # stored with every answer: bump it whenever SYSTEM or the user message changes (2: #12's raw)
+PROMPT_VERSION = 3  # stored with every answer: bump it whenever SYSTEM or the user message changes (2: #12's raw;
+# 3: the code buys at BUY_THRESHOLD, the reason explains the probability)
 WORKERS = 8  # calls in flight at once: a day with many candidates must stay far from the job's timeout
 
-SYSTEM = """\
+SYSTEM = f"""\
 You judge one stock listed in Vietnam (HOSE) for a short-term screen. The user message is one JSON object: the session \
 date (`session`) and one `candidate` with its screening score (0 to 100), its theme scores, its technical indicators \
 with their raw values, its flags and its last daily bars up to the session (adjusted prices, thousand VND).
@@ -27,8 +28,10 @@ Question: will the close 5 market sessions after `session` be at least 3% above 
 Answer with:
 - probability: your probability, from 0 to 1, that the answer is yes. Most stocks do not gain 3% in 5 sessions: give \
 the number you believe, not a confident one.
-- decision: "buy" if you judge the symbol worth buying for that target, otherwise "skip".
-- reason: two or three sentences in Vietnamese naming the data points that decided it.
+- decision: "buy" if you judge the symbol worth buying for that target, otherwise "skip". It is kept for reference \
+only: the symbol is bought when your probability is at least {BUY_THRESHOLD}, whatever this field says.
+- reason: two or three sentences in Vietnamese naming the data points behind your probability (not behind the \
+decision field), so they still hold when the probability alone makes it a buy.
 
 Judge only from the data given. Do not use or invent news, financials, events or other symbols. An indicator whose \
 status is `unavailable` has no value: say so if it matters, never guess it."""
