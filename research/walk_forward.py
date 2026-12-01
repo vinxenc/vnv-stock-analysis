@@ -52,13 +52,13 @@ def split(df: pd.DataFrame, test_start: pd.Timestamp, test_end: pd.Timestamp) ->
 def _predict(train: pd.DataFrame, test: pd.DataFrame, fit_predict: FitPredict) -> pd.DataFrame:
     out = test.assign(pred=fit_predict(train, test))
     for name, population in POPULATIONS.items():
-        out[f"base_rate_{name}"] = train.loc[population(train), "hit_3pct_5"].mean()
+        out[f"base_rate_{name}"] = train.loc[population(train), "top20_20"].mean()
     return out
 
 
 def walk_forward(df: pd.DataFrame, fit_predict: FitPredict) -> pd.DataFrame:
     """The test rows of every monthly fold before the hold-out, with `pred`, `month` and the training window's base
-    rate of `hit_3pct_5` per population (the bar of the Brier skill). A row whose label needs a hold-out bar is
+    rate of `top20_20` per population (the bar of the Brier skill). A row whose label needs a hold-out bar is
     dropped."""
     df = split(df, HOLDOUT_START, HOLDOUT_START)[0]
     first = (df["date"].min() + pd.DateOffset(months=FIRST_TRAIN_MONTHS) - pd.Timedelta(days=1)).to_period("M") + 1
@@ -86,20 +86,22 @@ def nonoverlap_t(per_session: pd.Series) -> float:
 
 
 def _session(rows: pd.DataFrame) -> pd.Series:
-    k = max(1, round(len(rows) / 5))
-    top, bottom = rows.nlargest(k, "pred"), rows.nsmallest(k, "pred")
-    known = rows[rows["fwd_return_5"].notna()]
+    """The session's metrics on its rows with an outcome only, so the top and bottom fifths and the lift compare the
+    same rows (a row without `fwd_return_20` has no `top20_20` either)."""
+    known = rows[rows["fwd_return_20"].notna()]
+    k = max(1, round(len(known) / 5))
+    top, bottom = known.nlargest(k, "pred"), known.nsmallest(k, "pred")
     return pd.Series(
         {
-            "ic": known["pred"].rank().corr(known["fwd_return_5"].rank()),  # Spearman, without scipy
-            "top_bottom": top["fwd_return_5"].mean() - bottom["fwd_return_5"].mean(),
-            "lift": top["hit_3pct_5"].mean() - rows["hit_3pct_5"].mean(),
+            "ic": known["pred"].rank().corr(known["fwd_return_20"].rank()),  # Spearman, without scipy
+            "top_bottom": top["fwd_return_20"].mean() - bottom["fwd_return_20"].mean(),
+            "lift": top["top20_20"].mean() - known["top20_20"].mean(),
         }
     )
 
 
 def evaluate(predicted: pd.DataFrame, probability: bool = False) -> dict[str, dict]:
-    """Every metric of Phase 3 step 2 on both populations. `probability`: `pred` is P(hit_3pct_5 = 1), so the Brier
+    """Every metric of Phase 3 step 2 on both populations. `probability`: `pred` is P(top20_20 = 1), so the Brier
     skill against the training window's base rate is computed too."""
     report = {}
     for name, population in POPULATIONS.items():
@@ -113,18 +115,18 @@ def evaluate(predicted: pd.DataFrame, probability: bool = False) -> dict[str, di
             "rows": len(rows),
             "sessions": len(sessions),
             "skipped_sessions": int((sizes < MIN_ROWS).sum()),
-            "base_rate_hit": rows["hit_3pct_5"].mean(),
+            "base_rate_hit": rows["top20_20"].mean(),
             "auc_beat_median": auc(rows["pred"], rows["beat_median"]),
-            "auc_hit": auc(rows["pred"], rows["hit_3pct_5"]),
+            "auc_hit": auc(rows["pred"], rows["top20_20"]),
             **{f"{metric}_mean": sessions[metric].mean() for metric in sessions},
             **{f"{metric}_t": nonoverlap_t(sessions[metric]) for metric in sessions},
             "monthly": monthly,
         }
         if probability:
-            known = rows[rows["hit_3pct_5"].notna()]
+            known = rows[rows["top20_20"].notna()]
             base = known[f"base_rate_{name}"]
-            model_error = (known["pred"] - known["hit_3pct_5"]) ** 2
-            base_error = (base - known["hit_3pct_5"]) ** 2
+            model_error = (known["pred"] - known["top20_20"]) ** 2
+            base_error = (base - known["top20_20"]) ** 2
             result["brier_skill"] = 1 - model_error.sum() / base_error.sum()
             month = known["month"]
             result["monthly"]["brier_skill"] = 1 - model_error.groupby(month).sum() / base_error.groupby(month).sum()
@@ -138,11 +140,14 @@ def self_check(df: pd.DataFrame) -> None:
     for month in pd.period_range("2025-11", "2026-08", freq="M"):
         train, test = split(df, month.start_time, (month + 1).start_time)
         assert ((dates > train["date"].max()) & (dates < test["date"].min())).sum() == HORIZON, month
-    oracle = walk_forward(df, lambda _train, test: test["fwd_return_5"])
+    oracle = walk_forward(df, lambda _train, test: test["fwd_return_20"])
     assert (dates[(dates > oracle["date"].max())] < HOLDOUT_START).sum() == HORIZON
     report = evaluate(oracle)["universe"]
-    assert report["ic_mean"] > 0.999 and report["auc_hit"] > 0.999, report
-    flat = walk_forward(df, lambda train, test: pd.Series(train["hit_3pct_5"].mean(), index=test.index))
+    assert report["ic_mean"] > 0.999, report
+    # top20_20 is a rank within each session, so a perfect return oracle is no perfect hit oracle pooled over sessions
+    labelled = evaluate(walk_forward(df, lambda _train, test: test["top20_20"]))["universe"]
+    assert labelled["auc_hit"] > 0.999, labelled
+    flat = walk_forward(df, lambda train, test: pd.Series(train["top20_20"].mean(), index=test.index))
     assert abs(evaluate(flat, probability=True)["universe"]["brier_skill"]) < 1e-9
 
 

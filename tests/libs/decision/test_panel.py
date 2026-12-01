@@ -11,11 +11,12 @@ from libs.analysis.report import build_report
 from libs.constants import HISTORY_SESSIONS
 from libs.db.models import Price
 from libs.decision import panel
-from libs.decision.outcome import fill_outcomes, outcome
+from libs.decision.outcome import HORIZON, fill_outcomes, outcome, rank
 from libs.indicators import TalibIndicators
 from scripts.vn_stock_analyze import store
 from scripts.vn_stock_get_history import get_history
 from scripts.vn_stock_screen import screen
+from tests.libs.decision.test_outcome import LIQUID, S, walk
 
 ENGINE = TalibIndicators()
 FIRST = dt.date(2025, 1, 1)
@@ -150,7 +151,7 @@ def test_a_row_equals_the_live_run(engine: Engine) -> None:
 
 def test_no_bar_after_t_changes_the_inputs(engine: Engine) -> None:
     days = seed(engine, "AAA", 120)
-    t = days[100]
+    t = days[90]  # t+20 is stored
     before = at(build(engine), t)["AAA"]
     with engine.begin() as connection:
         connection.execute(text("UPDATE vn_stock_prices SET close = close * 1.05 WHERE date > :t"), {"t": t})
@@ -158,7 +159,7 @@ def test_no_bar_after_t_changes_the_inputs(engine: Engine) -> None:
     assert {k: v for k, v in after.items() if k not in panel.LABELS} == {
         k: v for k, v in before.items() if k not in panel.LABELS
     }
-    assert after["fwd_return_5"] != before["fwd_return_5"]
+    assert after["fwd_return_20"] != before["fwd_return_20"]
 
 
 def test_the_universe_is_the_screens(engine: Engine) -> None:
@@ -176,18 +177,19 @@ def test_the_universe_is_the_screens(engine: Engine) -> None:
 
 
 def test_labels(engine: Engine) -> None:
-    days = seed(engine, "AAA", 80)
-    seed(engine, "BBB", 80, phase=3.0)
+    days = seed(engine, "AAA", 100)
+    seed(engine, "BBB", 100, phase=3.0)
     rows = build(engine, start=days[70])
     assert {row["date"] for row in rows} == set(days[70:])
     for row in rows:
-        if row["date"] > days[-6]:  # t+5 not stored yet
+        if row["date"] > days[-HORIZON - 1]:  # t+20 not stored yet
             assert all(row[label] is None for label in panel.LABELS)
-        else:
-            assert row["fwd_return_5"] is not None and row["hit_3pct_5"] == int(row["fwd_return_5"] >= 0.03)
+    for day in days[70:-HORIZON]:  # two symbols: the better one is above all the others, the other a hit only at +20%
+        pair = sorted(at(rows, day).values(), key=lambda row: row["fwd_return_20"])
+        assert [row["top20_20"] for row in pair] == [int(pair[0]["fwd_return_20"] >= 0.2), 1]
     t = at(rows, days[70])
-    a, b = t["AAA"]["fwd_return_5"], t["BBB"]["fwd_return_5"]
-    assert t["AAA"]["excess_return_5"] == pytest.approx((a - b) / 2)
+    a, b = t["AAA"]["fwd_return_20"], t["BBB"]["fwd_return_20"]
+    assert t["AAA"]["excess_return_20"] == pytest.approx((a - b) / 2)
     assert t["AAA"]["beat_median"] + t["BBB"]["beat_median"] == 1
 
 
@@ -208,79 +210,91 @@ def test_a_session_the_screen_refuses_is_skipped(engine: Engine) -> None:
 
 
 # The Python label of the panel equals the SQL label of the decisions on every rule of `_FILL` (test_outcome.py).
-S = [dt.date(2026, 11, d) for d in (2, 3, 4, 5, 6, 9, 10, 11)]
+Bars = dict[str, tuple[dict[dt.date, float], dict[dt.date, float]]]  # symbol -> (closes, opens that differ)
 
 
-def path(*closes: float | None) -> dict[dt.date, float]:
-    """`closes` on consecutive sessions from S[0]; None = no bar that session."""
-    return {day: close for day, close in zip(S, closes, strict=False) if close is not None}
-
-
-SCENARIOS = {
-    "hit": ({"X": path(20.0, 20.2, 20.4, 20.4, 20.6, 21.0, 30.0)}, ()),
-    "miss": ({"X": path(50.0, 49.0, 48.0, 48.0, 48.5, 49.0)}, ()),
-    **{
-        f"exact {start} to {end}": ({"X": path(start, start, start, start, start, end)}, ())
-        for start, end in [(10.0, 10.3), (12.5, 12.875), (45.6, 46.968), (0.7, 0.721), (10.0, 10.2999)]
-    },
-    "ceiling kept": ({"X": path(10.0, 10.7, 10.7, 10.7, 10.7, 10.7)}, ()),
-    "gap left empty": ({"X": path(10.0, 11.0, 11.0, 11.0, 11.0, 11.0)}, ()),
-    "missing bar": ({"X": path(10.0, 10.0, None, 10.0, 10.0, 10.5)}, ()),
-    "halted on t+5": ({"X": path(10.0, 10.0, 10.0, 10.0, 10.0, None, 10.5)}, ()),
-    "t+5 not stored": ({"X": path(10.0, 10.0, 10.0, 10.0), "M": path(1.0, 1.0, 1.0, 1.0)}, ()),  # 4 sessions in all
-}
+def universe(*finals: float) -> Bars:
+    """Liquid symbols U0, U1, ... from 10.0 to each final close on t+20."""
+    return {f"U{n}": (walk(10.0, final), {}) for n, final in enumerate(finals)}
 
 
 def without(day: dt.date, closes: dict[dt.date, float]) -> dict[dt.date, float]:
     return {d: c for d, c in closes.items() if d != day}
 
 
-@pytest.mark.parametrize(
-    ("bars", "days_off"),
-    [
-        *SCENARIOS.values(),
-        # a session the sync missed for every symbol: stored dates skip it, the calendar does not
-        ({"X": without(S[3], path(*[10.0] * 8)), "M": without(S[3], path(*[1.0] * 8))}, ()),
-        # a holiday: missing from the stored dates and off in the calendar
-        ({"X": without(S[3], path(10.0, 10, 10, 10, 10, 10, 10.4)), "M": without(S[3], path(*[1.0] * 8))}, (S[3],)),
-    ],
-    ids=[*SCENARIOS, "session missed", "holiday"],
-)
+CROWD = (10.1, 10.2, 10.3, 10.4, 10.5)
+GAP = [day for day in S if day != S[3]]  # the stored sessions when S[3] has no bar for anyone
+# name -> (bars, holidays, the sessions M trades: the calendar of stored dates)
+SCENARIOS: dict[str, tuple[Bars, tuple[dt.date, ...], list[dt.date]]] = {
+    "ranked": (universe(*CROWD, 10.6, 10.9), (), S),
+    "tie at the cutoff": (universe(*CROWD[:4], 10.6, 10.6), (), S),
+    "twenty percent below the cutoff": (universe(12.0, 11.9999, 12.1, 12.2, 12.3, 12.4), (), S),
+    **{
+        f"exact {first} to {last}": ({"X": (walk(first, last), {})} | universe(*CROWD), (), S)
+        for first, last in [(10.0, 11.0), (12.5, 13.75), (45.6, 50.16), (0.7, 0.77), (10.0, 10.9999)]
+    },
+    "open of t+1": ({"X": (walk(10.0, 11.0), {S[1]: 10.5})} | universe(*CROWD), (), S),
+    "ceiling kept": ({"X": (walk(10.7, 10.7) | {S[0]: 10.0}, {})} | universe(*CROWD), (), S),
+    "gap left empty": ({"X": (walk(11.0, 11.0) | {S[0]: 10.0}, {})} | universe(*CROWD), (), S),
+    "missing bar": ({"X": (without(S[5], walk(10.0, 10.5)), {})} | universe(*CROWD), (), S),
+    "halted on t+20": ({"X": (without(S[HORIZON], walk(10.0, 10.5, extra=1)), {})} | universe(*CROWD), (), S),
+    "t+20 not stored": ({"X": (dict(list(walk(10.0, 10.5).items())[:HORIZON]), {})}, (), S[:HORIZON]),
+    # a session the sync missed for every symbol: stored dates skip it, the calendar does not
+    "session missed": ({"X": (without(S[3], walk(10.0, 10.5, extra=1)), {})}, (), GAP),
+    # a holiday: missing from the stored dates and off in the calendar
+    "holiday": ({"X": (dict(zip(GAP, walk(10.0, 10.5).values(), strict=False)), {})}, (S[3],), GAP),
+}
+
+
+@pytest.mark.parametrize(("market", "days_off", "calendar"), SCENARIOS.values(), ids=SCENARIOS)
 def test_the_python_label_equals_the_sql_one(
-    engine: Engine, bars: dict[str, dict[dt.date, float]], days_off: tuple[dt.date, ...]
+    engine: Engine, market: Bars, days_off: tuple[dt.date, ...], calendar: list[dt.date]
 ) -> None:
     def is_working_day(day: dt.date) -> bool:
         return day.weekday() < 5 and day not in days_off
 
-    market = bars if "M" in bars else {**bars, "M": path(*[1.0] * len(S))}  # M trades every stored session
     rows = [
-        {"symbol": symbol, "date": day, "close": close}
-        for symbol, closes in market.items()
+        {"symbol": symbol, "date": day, "open": opens.get(day, close), "close": close, "volume": LIQUID}
+        for symbol, (closes, opens) in market.items()
         for day, close in closes.items()
-    ]
+    ] + [{"symbol": "M", "date": day, "open": 1.0, "close": 1.0, "volume": 1} for day in calendar]
     with engine.begin() as connection:
         connection.execute(
             text(
                 "INSERT INTO vn_stock_prices (symbol, source, unit, date, open, high, low, close, volume)"
-                " VALUES (:symbol, 'test', 'thousand VND', :date, :close, :close, :close, :close, 1)"
+                " VALUES (:symbol, 'test', 'thousand VND', :date, :open, :close, :close, :close, :volume)"
             ),
             rows,
         )
         connection.execute(
             text(
                 "INSERT INTO vn_stock_decisions (date, symbol, model_name, decider, decision, probability, input)"
-                " VALUES (:day, 'X', 'fake/model', 'llm', 'buy', 0.6, '{}')"
+                " VALUES (:day, :symbol, 'fake/model', 'llm', 'buy', 0.6, '{}')"
             ),
-            {"day": S[0]},
+            [{"day": S[0], "symbol": symbol} for symbol in market],
         )
         fill_outcomes(connection, is_working_day)
-        stored = connection.execute(text("SELECT return_5, hit FROM vn_stock_decisions")).one()
-    sessions = sorted({day for closes in market.values() for day in closes})
-    python = outcome(sessions, 0, market["X"], is_working_day)
-    if stored.hit is None:
-        assert python is None
-    else:
-        assert python == (pytest.approx(stored.return_5), stored.hit)
+        query = "SELECT symbol, return_20, percentile_20, hit, hit10_20 FROM vn_stock_decisions"
+        stored = {row.symbol: tuple(row[1:]) for row in connection.execute(text(query))}
+    sessions = sorted({row["date"] for row in rows})
+    prices = {
+        symbol: {
+            row["date"]: Price.model_validate({**row, "source": "test", "high": 1, "low": 1})
+            for row in rows
+            if row["symbol"] == symbol
+        }
+        for symbol in market
+    }
+    outcomes = {symbol: outcome(sessions, 0, prices[symbol], is_working_day) for symbol in market}
+    python = rank({symbol: known for symbol, known in outcomes.items() if known is not None})
+    expected = {symbol: tuple(label) if (label := python.get(symbol)) else (None,) * 4 for symbol in market}
+
+    def rounded(
+        table: dict[str, tuple],
+    ) -> dict[str, tuple]:  # numeric division: the float may differ in its last digit
+        return {key: (None if value[0] is None else round(value[0], 12), *value[1:]) for key, value in table.items()}
+
+    assert rounded(expected) == rounded(stored)
 
 
 def check(engine: Engine, skip: tuple[dt.date, ...] = ()) -> tuple[int, list[str]]:

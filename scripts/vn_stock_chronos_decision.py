@@ -1,5 +1,5 @@
 """An experimental decider of Phase 2 step 5b (user, 2026-11-29): Chronos-2's quantile forecast of the fifth close, buy
-when P(+3% in 5 sessions) >= 0.5.
+when P(+3% in 5 sessions) >= 0.35 (`BUY_THRESHOLD`).
 
 Usage: uv run --group forecast python -m scripts.vn_stock_chronos_decision [input_json]
 Default: out/vn_stock_decision_input.json. Needs $DATABASE_URL (to store the answers) and the history in

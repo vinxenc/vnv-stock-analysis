@@ -1,0 +1,12 @@
+# Tech debt
+
+Open items set aside to check and build later (user, 2026-12-01). Each one keeps its full text in its plan; this file only lists them. Tick an item here and in its plan when it is closed.
+
+## Phase 2
+
+- [ ] **Step 8, the "Done when" checks** ([phase-2-llm-decision.md](phase-2-llm-decision.md), "8. Workflow wiring"): the job `vn_stock_decision_notify` (#48) has not run on GitHub yet. To check with real `workflow_dispatch` runs: one row per candidate for each decider and the message arrives; a wrong OpenRouter key fails only the LLM and Jev jobs and the message still arrives with their columns empty; "Re-run failed jobs" then fills their rows and resends; a failed `vn_stock_analyze` sends nothing; a day with no score ≥ 40 stores and sends nothing. The open item "No retry workflow" is closed by the same checks. Seen so far: run 46649315223 (2026-12-01, on b3e552c, before #48) ran all eight deciders green.
+- [ ] **Step 9, measure then adjust** ([phase-2-llm-decision.md](phase-2-llm-decision.md), "9. Measure, then adjust"): the report per decider against the base rate and the baselines, calibration and Brier score, the buy threshold on the probability, `MIN_SCORE` and the cost ceiling. Not built. Phase 6 moves the label to `top20_20`, so the report is written for it ([phase-6-20-session-horizon.md](phase-6-20-session-horizon.md), step 5).
+
+## Phase 6
+
+- [ ] **Step 5, measure** ([phase-6-20-session-horizon.md](phase-6-20-session-horizon.md), "5. Measure"): the Phase 2 step 9 report on `top20_20` (H1 to H4) per non-overlapping 20-session period, split by regime; calibration and Brier score of each decider against the event its probability is for (`top20_20`, or `hit10_20` for the forecast deciders). Built together with Phase 2 step 9 above.

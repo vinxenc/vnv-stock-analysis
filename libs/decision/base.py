@@ -14,6 +14,15 @@ from libs.analysis.models import Model
 from libs.decision.candidates import Candidate
 from libs.decision.models import Decider, Verdict
 
+# Every decider buys at this probability of buy (user, 2026-12-01: 0.35 for all, the models' own 0.5 and the LLM's own
+# choice dropped). Below 0.5 because the label is rare: `top20_20` is about 20% of the universe. Phase 2 step 9 may set
+# one per decider from the stored probabilities.
+BUY_THRESHOLD = 0.35
+
+
+def verdict(probability: float) -> Verdict:
+    return Verdict.BUY if probability >= BUY_THRESHOLD else Verdict.SKIP
+
 
 class Decision(Model):
     """One decider's answer about one symbol, as stored in `vn_stock_decisions`."""

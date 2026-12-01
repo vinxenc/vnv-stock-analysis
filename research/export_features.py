@@ -2,7 +2,7 @@
 
 Usage: DATABASE_URL=... uv run python -m research.export_features [output_csv]
 Default: out/features.csv. The panel starts on the 70th stored session from BACKFILL_START (the longest lookback of the
-21 inputs) and ends on the newest one; the last 5 sessions have no labels. Exit 1 when the look-ahead check finds a
+21 inputs) and ends on the newest one; the last 20 sessions have no labels. Exit 1 when the look-ahead check finds a
 difference or has no stored ranking to compare with (it then proves nothing): run it against a database whose
 `vn_stock_rankings` is filled. The sessions of EXPLAINED are left out of the check. Exit 1 too when fewer than WARM_UP
 sessions are stored.
@@ -65,10 +65,8 @@ def main(output_csv: Path = Path("out/features.csv")) -> int:
     candidates = [row for row in rows if is_candidate(row)]
     per_session = [sum(map(is_candidate, session)) for session in by_session.values()]
     log.info(f"{output_csv}: {len(rows)} rows, {len(by_session)} sessions ({start} to {end})")
-    # a panel of 70 to 74 sessions has no label yet, one without a liquid symbol no session: log, keep the check
-    log.info(
-        f"hit_3pct_5 share: whole universe {share(rows, 'hit_3pct_5')}, candidates {share(candidates, 'hit_3pct_5')}"
-    )
+    # a panel of 70 to 89 sessions has no label yet, one without a liquid symbol no session: log, keep the check
+    log.info(f"top20_20 share: whole universe {share(rows, 'top20_20')}, candidates {share(candidates, 'top20_20')}")
     counts = f"median {median(per_session)}, min {min(per_session)}" if per_session else "no session"
     log.info(f"candidates (score >= {MIN_SCORE}) per session: {counts}, sessions with none {per_session.count(0)}")
 

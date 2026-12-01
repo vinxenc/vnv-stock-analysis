@@ -87,6 +87,7 @@ class DecisionRecord(SQLModel, table=True):
         CheckConstraint(_one_of("decider", Decider), name="ck_vn_stock_decisions_decider"),
         CheckConstraint(_one_of("decision", Verdict), name="ck_vn_stock_decisions_decision"),
         CheckConstraint("probability BETWEEN 0 AND 1", name="ck_vn_stock_decisions_probability"),
+        CheckConstraint("percentile_20 BETWEEN 0 AND 1", name="ck_vn_stock_decisions_percentile_20"),
     )
 
     date: dt.date = Field(primary_key=True)  # the session decided (`t`)
@@ -103,5 +104,8 @@ class DecisionRecord(SQLModel, table=True):
     created_at: dt.datetime | None = Field(
         default=None, nullable=False, sa_type=DateTime(timezone=True), sa_column_kwargs={"server_default": func.now()}
     )
-    return_5: float | None = None  # close(t+5) / close(t) - 1, null until the outcome job fills it
-    hit: bool | None = None  # return_5 >= 3%
+    # the outcome (libs/decision/outcome.py), null until the outcome job fills it once t+20 is stored
+    return_20: float | None = None  # close(t+20) / open(t+1) - 1
+    percentile_20: float | None = None  # share of the session's other universe symbols with a lower return_20
+    hit: bool | None = None  # top20_20: percentile_20 above 0.8, or return_20 >= 20%
+    hit10_20: bool | None = None  # close(t+20) >= 1.10 × close(t): the forecast deciders' event

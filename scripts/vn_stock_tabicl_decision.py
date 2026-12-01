@@ -1,5 +1,5 @@
-"""An experimental decider of Phase 2 step 5b (user, 2026-11-29): TabICL on `hit_3pct_5`, the last 90 sessions as
-context, 35 raw inputs, buy when P(+3% in 5 sessions) >= 0.5.
+"""An experimental decider of Phase 2 step 5b (user, 2026-11-29): TabICL on `top20_20`, the last 90 sessions as
+context, 35 raw inputs, buy when P(top20_20) >= 0.35 (`BUY_THRESHOLD`).
 
 Usage: uv run --group tabicl python -m scripts.vn_stock_tabicl_decision [input_json]
 Default: out/vn_stock_decision_input.json. Needs $DATABASE_URL (the panel is rebuilt from the stored prices up to the

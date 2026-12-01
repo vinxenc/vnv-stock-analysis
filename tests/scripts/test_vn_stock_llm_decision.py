@@ -80,9 +80,11 @@ def test_no_candidate_asks_nobody_and_stores_nothing(tmp_path: Path, engine: Eng
 def test_a_rerun_upserts(tmp_path: Path, engine: Engine) -> None:
     main(write_candidates(tmp_path, "HPG", "FPT"), engine, FakeDecider((Verdict.BUY, 0.62), (Verdict.BUY, 0.7)))
     with engine.begin() as connection:  # as if the outcome job and a day had passed
-        connection.execute(text("UPDATE vn_stock_decisions SET hit = true, return_5 = 0.05, created_at = '2026-01-01'"))
+        connection.execute(
+            text("UPDATE vn_stock_decisions SET hit = true, return_20 = 0.05, created_at = '2026-01-01'")
+        )
     main(write_candidates(tmp_path, "HPG"), None, FakeDecider((Verdict.SKIP, 0.3)))  # no engine: $DATABASE_URL's
-    columns = "symbol, decision, probability, hit, return_5, created_at > '2026-01-02'"
+    columns = "symbol, decision, probability, hit, return_20, created_at > '2026-01-02'"
     with engine.connect() as connection:
         rows = [tuple(row) for row in connection.execute(text(f"SELECT {columns} FROM vn_stock_decisions ORDER BY 1"))]
     assert rows == [

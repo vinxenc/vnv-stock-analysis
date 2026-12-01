@@ -8,7 +8,7 @@ models on the 21 + 14 inputs of `panel.EXTRA`, each compared with the primary; i
 and out/models_step4.md. The hold-out is not touched. macOS: LightGBM needs `brew install libomp`.
 
 `--check` runs every configuration on `beat_median` with the labels shuffled within each session (AUC must be about
-0.5) and with `excess_return_5` plus noise planted in place of one input (AUC must be high): it never reports a real
+0.5) and with `excess_return_20` plus noise planted in place of one input (AUC must be high): it never reports a real
 result.
 """
 
@@ -45,8 +45,8 @@ LGB_PARAMS = {
     "verbosity": -1,
 }
 MAX_ROUNDS, PATIENCE = 500, 50
-LABELS = ("beat_median", "hit_3pct_5")
-MAIN_METRIC = {"beat_median": "ic", "hit_3pct_5": "lift"}
+LABELS = ("beat_median", "top20_20")
+MAIN_METRIC = {"beat_median": "ic", "top20_20": "lift"}
 Fold = dict[str, object]
 log = LogxideLogger("models")
 
@@ -161,12 +161,12 @@ def volatility_check(df: pd.DataFrame, predicted: dict[str, pd.DataFrame], label
     vol = walk_forward(df, lambda _train, test: test["return_volatility"])
     aucs = {m: (round(auc(p["pred"], p[label]), 3), round(session_auc(p, label), 3)) for m, p in predicted.items()}
     aucs["return_volatility alone"] = (round(auc(vol["pred"], vol[label]), 3), round(session_auc(vol, label), 3))
-    vol = vol.dropna(subset=["pred", "fwd_return_5"])
+    vol = vol.dropna(subset=["pred", "fwd_return_20"])
     quintile = (vol.groupby("date")["pred"].rank(pct=True) * 5).clip(upper=4.999).astype(int) + 1
     shares = vol.groupby(quintile.rename("quintile")).agg(
-        hit=("hit_3pct_5", "mean"),
-        drop_3pct=("fwd_return_5", lambda r: (r <= -0.03).mean()),
-        ret=("fwd_return_5", "mean"),
+        hit=("top20_20", "mean"),
+        drop_10pct=("fwd_return_20", lambda r: (r <= -0.10).mean()),  # a 10% loss on the position (open of t+1)
+        ret=("fwd_return_20", "mean"),
     )
     return [
         f"AUC on `{label}`, (pooled, within session), universe: {aucs}",
@@ -195,7 +195,7 @@ def main(
     baselines = {name: evaluate(walk_forward(df, fp)) for name, fp in BASELINES.items()}
     out: list[str] = []
     for label in LABELS:
-        metric, probability = MAIN_METRIC[label], label == "hit_3pct_5"
+        metric, probability = MAIN_METRIC[label], label == "top20_20"
         reports, extra, calibrated = {}, {}, {}
         for name, (model, inputs) in configs.items():
             predicted, folds = run(df, model, label, inputs)
@@ -271,10 +271,10 @@ def check(features_csv: Path = Path("out/features.csv"), configs: Configs = STEP
     df = load(features_csv)
     rng = np.random.default_rng(0)
     shuffled = df.copy()
-    labels = ["fwd_return_5", "excess_return_5", "beat_median", "hit_3pct_5"]
+    labels = ["fwd_return_20", "excess_return_20", "beat_median", "top20_20"]
     shuffled[labels] = df.groupby("date")[labels].transform(lambda s: s.sample(frac=1, random_state=rng).to_numpy())
-    scale = split(df, HOLDOUT_START, HOLDOUT_START)[0]["excess_return_5"].std()  # no label that reads the hold-out
-    planted = df.assign(rsi14=df["excess_return_5"] + rng.normal(0, scale, len(df)))
+    scale = split(df, HOLDOUT_START, HOLDOUT_START)[0]["excess_return_20"].std()  # no label that reads the hold-out
+    planted = df.assign(rsi14=df["excess_return_20"] + rng.normal(0, scale, len(df)))
     rows = evaluate(walk_forward(df, BASELINES["equal_weight"]))["universe"]["rows"]
     for name, (model, inputs) in configs.items():
         noise = evaluate(run(shuffled, model, "beat_median", inputs)[0])["universe"]
