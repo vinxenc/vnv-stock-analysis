@@ -2,7 +2,10 @@ import datetime as dt
 import json
 from pathlib import Path
 
+from pydantic import BaseModel
+
 from libs.analysis.models import AnalysisReport, IndicatorResult, IndicatorStatus, SymbolResult, Theme
+from libs.llm import Completion, LLMError, LLMProvider
 from tests.libs.analysis.fakes import make_rows
 
 DAY = dt.date(2026, 11, 10)
@@ -28,3 +31,21 @@ def write_history(directory: Path, code: str, count: int = 70, end: dt.date = DA
     """`<code>.json` as `vn_stock_get_history` writes it: `count` rows ascending by date, the last on `end`."""
     rows = [row.model_dump(mode="json") for row in make_rows(code, count, end=end)]
     (directory / f"{code}.json").write_text(json.dumps(rows), encoding="utf-8")
+
+
+class Writer(LLMProvider):
+    """Writes "why <symbol>" for every symbol, or raises `fail` for the symbols in it; `calls` keeps the questions."""
+
+    name = "fake"
+
+    def __init__(self, fail: set[str] = frozenset()) -> None:
+        self.fail = fail
+        self.calls: list[tuple[str, str, dict, type[BaseModel]]] = []
+
+    def complete[T: BaseModel](self, model: str, system: str, user: str, schema: type[T]) -> Completion[T]:
+        question = json.loads(user)
+        self.calls.append((model, system, question, schema))
+        symbol = question["candidate"]["symbol"]
+        if symbol in self.fail:
+            raise LLMError(f"no answer from {model}: finish_reason=length")
+        return Completion(schema(text=f"why {symbol}"), model, 10, 5)

@@ -1,14 +1,17 @@
 import datetime as dt
-from io import StringIO
 from pathlib import Path
 
+import pytest
 from sqlalchemy import Engine
 
+import scripts.vn_stock_decision_notify as notify
+from libs.channel import ChannelError
 from libs.db import upsert
 from libs.db.models import DecisionRecord
 from libs.decision.candidates import build_input, write_input
 from scripts.vn_stock_decision_notify import main
-from tests.libs.decision.fakes import DAY, report, result, write_history
+from tests.libs.channel.fakes import Fake
+from tests.libs.decision.fakes import DAY, Writer, report, result, write_history
 
 
 def write_candidates(tmp_path: Path, *scores: tuple[str, float]) -> Path:
@@ -29,35 +32,80 @@ def store(engine: Engine, *rows: tuple[dt.date, str, str, str, float]) -> None:
             DecisionRecord,
             [
                 {"date": day, "symbol": symbol, "model_name": model, "decider": "llm", "decision": decision}
-                | {"probability": probability, "input": {}}
+                | {"probability": probability, "input": {}, "reason": f"lý do {model}"}
                 for day, symbol, model, decision, probability in rows
             ],
         )
 
 
-def run(path: Path, engine: Engine) -> list[str]:
-    out = StringIO()
-    assert main(path, engine, out) == 0
-    return out.getvalue().splitlines()
-
-
-def test_prints_candidates_by_score_with_every_decider(tmp_path: Path, engine: Engine) -> None:
-    path = write_candidates(tmp_path, ("FPT", 45), ("HPG", 71.5), ("VCB", 30), ("SSI", 40))
+@pytest.fixture
+def decided(tmp_path: Path, engine: Engine) -> Path:
+    """HPG: 2 of 2 deciders buy; FPT: 1 of 2 (also a call); SSI: no answer; VCB is under 40."""
     store(
         engine,
         (DAY, "HPG", "b/model", "buy", 0.62),
-        (DAY, "HPG", "a/model", "skip", 0.2),
+        (DAY, "HPG", "a/model", "buy", 0.7),
         (DAY, "FPT", "a/model", "buy", 0.555),
-        (DAY, "VCB", "a/model", "buy", 0.9),  # under 40: not printed
-        (DAY - dt.timedelta(days=1), "SSI", "c/model", "buy", 0.7),  # another session: ignored
+        (DAY, "FPT", "b/model", "skip", 0.2),
+        (DAY, "VCB", "a/model", "buy", 0.9),
+        (DAY - dt.timedelta(days=1), "SSI", "c/model", "buy", 0.7),  # another session: not a decider of DAY
     )
-    assert run(path, engine) == [
-        "date,symbol,score,a/model,b/model",
-        "2026-11-10,HPG,71.5,skip 0.20,buy 0.62",
-        "2026-11-10,FPT,45.0,buy 0.56,—",
-        "2026-11-10,SSI,40.0,—,—",
-    ]
+    return write_candidates(tmp_path, ("FPT", 45), ("HPG", 71.5), ("VCB", 30), ("SSI", 40))
 
 
-def test_no_candidate_prints_nothing(tmp_path: Path, engine: Engine) -> None:
-    assert run(write_candidates(tmp_path, ("VCB", 39.9)), engine) == []
+def test_sends_the_overview_then_each_buy_call_to_every_channel(decided: Path, engine: Engine) -> None:
+    channels, writer = [Fake("a"), Fake("b")], Writer()
+    assert main(decided, engine, channels, writer, "x/model") == 0
+    for channel in channels:
+        overview, call, fpt = channel.sent
+        assert overview.splitlines()[2:5] == [
+            "1. 🟢 HPG 71.5 · mua 2/2 (a/model 0.70, b/model 0.62)",
+            "2. 🟢 FPT 45.0 · mua 1/2 (a/model 0.56)",
+            "3. SSI 40.0 · mua 0/2, thiếu 2",
+        ]
+        assert call.startswith("🟢 MUA HPG · phiên 2026-11-10\n")
+        assert "why HPG" in call
+        assert "a/model: mua 0.56\nb/model: bỏ 0.20\n" in fpt
+    assert len(writer.calls) == 2
+
+
+def test_a_failing_channel_fails_the_job_after_the_others_got_everything(decided: Path, engine: Engine) -> None:
+    good = Fake("good")
+    assert main(decided, engine, [Fake("bad", fail=True), good], Writer(), "x/model") == 1
+    assert len(good.sent) == 3
+
+
+def test_no_buy_call_asks_no_model(tmp_path: Path, engine: Engine) -> None:
+    store(engine, (DAY, "FPT", "a/model", "skip", 0.3))
+    channel, writer = Fake("a"), Writer()
+    assert main(write_candidates(tmp_path, ("FPT", 45)), engine, [channel], writer, "x/model") == 0
+    assert len(channel.sent) == 1
+    assert writer.calls == []
+
+
+def test_the_model_is_needed_also_without_a_buy_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_MODEL", "")
+    channel = Fake("a")
+    with pytest.raises(RuntimeError, match="LLM_MODEL"):
+        main(write_candidates(tmp_path, ("VCB", 39.9)), channels=[channel], provider=Writer())
+    assert channel.sent == []
+
+
+def test_default_provider_and_model(decided: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    writer = Writer()
+    monkeypatch.setattr(notify, "OpenRouter", lambda: writer)
+    monkeypatch.setenv("LLM_MODEL", "env/model")
+    assert main(decided, engine, [Fake("a")]) == 0
+    assert writer.calls[0][0] == "env/model"
+
+
+def test_no_candidate_sends_nothing(tmp_path: Path, engine: Engine) -> None:
+    channel = Fake("a")
+    assert main(write_candidates(tmp_path, ("VCB", 39.9)), engine, [channel], Writer(), "x/model") == 0
+    assert channel.sent == []
+
+
+def test_the_default_channel_needs_its_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "")
+    with pytest.raises(ChannelError, match="TELEGRAM_BOT_TOKEN"):
+        main(write_candidates(tmp_path, ("VCB", 39.9)))  # also on a day without a candidate

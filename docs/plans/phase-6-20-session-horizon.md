@@ -55,7 +55,7 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
 - [ ] Forecast (Chronos-2, TiRex-2, Kronos-base): they forecast one symbol's own path, so they cannot see the session's percentile; they answer with a **fixed threshold of +10%** (user, 2026-11-30: half of the +20% target; +5%, the median session cutoff, is too little for 20 sessions): probability = P(close of t+20 ≥ 1.10 × close of t), `TARGET_FORECAST = 0.10`. The base is the **close of t**, as `threshold()` in `libs/decision/forecast.py` takes it today: Chronos-2 and TiRex-2 forecast closes only and cannot give the open of t+1. So this probability has its own event, `hit10_20` (close of t+20 against close of t), stored next to `top20_20` and scored apart (step 5). The session cutoff of the top 20% varied from −6.9% to +24.7% (median +4.9%, above +10% in 20% of the sessions). The two are **different events, not nested**: `hit10_20` asks whether the close reaches 110% of the close of t, `top20_20` asks for the session rank from the open of t+1, so a symbol can meet either one without the other (+11% in a session whose cutoff is +15% is `hit10_20` only; +5% in one whose cutoff is +3% is `top20_20` only). **Buy when that probability ≥ 0.4** (user, 2026-11-30; `forecast.py`'s threshold is 0.5 today), and step 9 also judges them by rank (the top K of a session). **20 daily steps** (user, 2026-11-30), on the same 260 daily bars of `vn-stock-history`, no weekly series for these three.
 
 ### 4. Message
-- [ ] The step-7 CSV (and later the Telegram message) shows `entry_setup` per symbol.
+- [ ] The step-7 messages (the overview and each buy call) show `entry_setup` per symbol.
 - [ ] **Score colours** in every report (user, 2026-11-30), the same bands everywhere:
 
   | Score | Colour |
@@ -67,7 +67,7 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
   | 70 to under 80 | dark green |
   | 80 and more | purple |
 
-  One function maps a score to its band (a lower bound belongs to the band it starts). Telegram's HTML has no text colour, so the message shows the band as a coloured mark before the score; light and dark green need two marks that read apart (for example 🟢 and 🟩): choose when building step 7's Telegram send. The CSV gets a `band` column.
+  One function maps a score to its band (a lower bound belongs to the band it starts). The messages are plain text, without colour, so they show the band as a coloured mark before the score; light and dark green need two marks that read apart (for example 🟢 and 🟩), and none may be 🟢 while step 7's overview uses it for a buy call: choose them here.
 
 ### 5. Measure
 - [ ] The Phase 2 step 9 report on `top20_20` (H1 to H4), per non-overlapping 20-session period, split by regime.
