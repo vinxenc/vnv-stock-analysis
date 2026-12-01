@@ -34,7 +34,8 @@ def main(engine: Engine | None = None, log: Logger = logger) -> int:
         raise RuntimeError(f"can not fill the outcomes: {type(error.orig).__name__} {state}".rstrip()) from None
     line = (
         f"Decision outcomes: {counts.filled} filled, {counts.refreshed} refreshed (a bar stored late moved the"
-        f" ranking), {counts.left_empty} due but left empty (missing bar or session, or a move beyond the band)"
+        f" ranking), {counts.cleared} cleared (a bar stored late broke the window), {counts.left_empty} due but left"
+        " empty (missing bar or session, or a move beyond the band)"
     )
     job_summary(line + "\n")
     log.info("%s", line)

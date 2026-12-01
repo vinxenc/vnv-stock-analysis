@@ -85,7 +85,7 @@ def test_a_due_decision_gets_its_outcome(market: Engine) -> None:
         stock(market, symbol, 10.0, 10.0 + n / 10, extra=3)  # the sessions after t+20 are not used
     decide(market, "F")
     decide(market, "A")
-    assert fill(market) == (2, 0, 0)
+    assert fill(market) == (2, 0, 0, 0)
     assert outcomes(market) == {
         ("F", "fake/model"): (pytest.approx(0.06), 1.0, True, False),  # above the 5 others
         ("A", "fake/model"): (pytest.approx(0.01), 0.0, False, False),
@@ -97,7 +97,7 @@ def test_only_the_top_20_percent_of_the_universe_is_a_hit(market: Engine) -> Non
     for n, symbol in enumerate(symbols, start=1):
         stock(market, symbol, 10.0, 10.0 + n / 10)
         decide(market, symbol)
-    assert fill(market) == (11, 0, 0)
+    assert fill(market) == (11, 0, 0, 0)
     assert [symbol for symbol, hit in sorted(hits(market).items()) if hit] == ["S10", "S11"]
     assert outcomes(market)[("S09", "fake/model")][1] == 0.8  # exactly at the 80th percentile: not above it
 
@@ -149,7 +149,7 @@ def test_an_illiquid_symbol_is_not_in_the_universe(market: Engine) -> None:
     stock(market, "HPG", 10.0, 10.1)
     bars(market, "TINY", walk(10.0, 9.0), volume=10)  # -10%, far below MIN_TURNOVER, nobody decided it
     decide(market, "HPG")
-    assert fill(market) == (1, 0, 0)
+    assert fill(market) == (1, 0, 0, 0)
     assert outcomes(market)[("HPG", "fake/model")][1] == 0.0  # alone in its universe: TINY is not below it
 
 
@@ -158,7 +158,7 @@ def test_a_decided_symbol_is_ranked_even_under_the_turnover(market: Engine) -> N
     bars(market, "TINY", walk(10.0, 9.0), volume=10)  # the screen kept it; bars re-stored since put it under
     decide(market, "HPG")
     decide(market, "TINY")
-    assert fill(market) == (2, 0, 0)
+    assert fill(market) == (2, 0, 0, 0)
     assert outcomes(market)[("HPG", "fake/model")][1] == 1.0  # above TINY
 
 
@@ -168,27 +168,40 @@ def test_a_bar_stored_late_refreshes_the_ranking_of_its_session(market: Engine) 
     late = closes.pop(S[5])  # B misses a bar: no outcome, so A is ranked alone
     bars(market, "B", closes)
     decide(market, "A")
-    assert fill(market) == (1, 0, 0)
+    assert fill(market) == (1, 0, 0, 0)
     assert hits(market) == {"A": False}
     bars(market, "B", {S[5]: late})  # a backfill
-    assert fill(market) == (0, 1, 0)
+    assert fill(market) == (0, 1, 0, 0)
     assert outcomes(market)[("A", "fake/model")][1:3] == (1.0, True)  # above B now
+
+
+def test_a_bar_restored_beyond_the_band_clears_a_filled_outcome(market: Engine) -> None:
+    stock(market, "HPG", 20.0, 21.0)
+    decide(market, "HPG")
+    assert fill(market) == (1, 0, 0, 0)
+    with market.begin() as connection:  # one bar re-stored on another adjustment: a -15% move inside the window
+        connection.execute(
+            text("UPDATE vn_stock_prices SET close = close * 0.85 WHERE symbol = 'HPG' AND date = :d"), {"d": S[5]}
+        )
+    assert fill(market) == (0, 0, 1, 1)
+    assert outcomes(market) == {("HPG", "fake/model"): (None, None, None, None)}
+    assert fill(market) == (0, 0, 0, 1)  # cleared once, then only counted as empty
 
 
 def test_a_decision_older_than_the_refresh_window_is_final(market: Engine) -> None:
     bars(market, "HPG", walk(20.0, 18.0) | {S[2]: 18.0})  # an ex-rights gap: empty for good
     decide(market, "HPG")
-    assert fill(market) == (0, 0, 1)
+    assert fill(market) == (0, 0, 0, 1)
     after = [S[-1] + dt.timedelta(days=n) for n in range(1, 3 * REFRESH_SESSIONS)]
     later = [day for day in after if day.weekday() < 5][:REFRESH_SESSIONS]
     bars(market, "MARKET", dict.fromkeys(later, 10.0), volume=1)  # S[0] is no longer among the last 40 sessions
-    assert fill(market) == (0, 0, 0)  # neither tried nor counted
+    assert fill(market) == (0, 0, 0, 0)  # neither tried nor counted
 
 
 def test_a_decision_without_its_twentieth_session_waits(market: Engine) -> None:
     stock(market, "HPG", 20.0, 20.0, start=4)
     decide(market, "HPG", S[4])  # t+20 would be S[24], not stored yet
-    assert fill(market) == (0, 0, 0)  # not due: not counted as left empty
+    assert fill(market) == (0, 0, 0, 0)  # not due: not counted as left empty
     assert outcomes(market) == {("HPG", "fake/model"): (None, None, None, None)}
 
 
@@ -196,20 +209,20 @@ def test_a_ceiling_close_is_kept(market: Engine) -> None:
     closes = walk(22.89, 22.89) | {S[0]: 20.0, S[1]: 21.4}  # +7% twice: HOSE's band, rounded down to the tick
     bars(market, "HPG", closes)
     decide(market, "HPG")
-    assert fill(market) == (1, 0, 0)
+    assert fill(market) == (1, 0, 0, 0)
 
 
 def test_an_ex_rights_gap_leaves_the_outcome_empty(market: Engine) -> None:
     bars(market, "HPG", walk(20.0, 18.0) | {S[2]: 18.0})  # -10% in one session: an adjustment, not a trade
     decide(market, "HPG")
-    assert fill(market) == (0, 0, 1)
+    assert fill(market) == (0, 0, 0, 1)
     assert outcomes(market) == {("HPG", "fake/model"): (None, None, None, None)}
 
 
 def test_a_move_before_the_session_decided_is_ignored(market: Engine) -> None:
     bars(market, "HPG", {S[0]: 10.0} | walk(20.0, 20.6, start=1))
     decide(market, "HPG", S[1])
-    assert fill(market) == (1, 0, 0)
+    assert fill(market) == (1, 0, 0, 0)
 
 
 def test_a_symbol_halted_on_its_twentieth_session_keeps_an_empty_outcome(market: Engine) -> None:
@@ -217,7 +230,7 @@ def test_a_symbol_halted_on_its_twentieth_session_keeps_an_empty_outcome(market:
     del closes[S[END]]  # trades again on S[21]: its own twentieth bar would be a later session
     bars(market, "HPG", closes)
     decide(market, "HPG")
-    assert fill(market) == (0, 0, 1)
+    assert fill(market) == (0, 0, 0, 1)
 
 
 def test_a_missing_bar_in_between_leaves_the_outcome_empty(market: Engine) -> None:
@@ -225,7 +238,7 @@ def test_a_missing_bar_in_between_leaves_the_outcome_empty(market: Engine) -> No
     del closes[S[5]]
     bars(market, "HPG", closes)
     decide(market, "HPG")
-    assert fill(market) == (0, 0, 1)
+    assert fill(market) == (0, 0, 0, 1)
 
 
 def test_a_session_missing_for_every_symbol_waits_until_it_is_stored(engine: Engine) -> None:
@@ -236,10 +249,10 @@ def test_a_session_missing_for_every_symbol_waits_until_it_is_stored(engine: Eng
     del closes[S[2]]
     bars(engine, "HPG", closes | {S[END + 1]: 21.2})  # within MAX_MOVE: only the calendar check stops it
     decide(engine, "HPG")
-    assert fill(engine) == (0, 0, 1)
+    assert fill(engine) == (0, 0, 0, 1)
     bars(engine, "MARKET", {S[2]: 20.0}, volume=1)  # stored later (a backfill)
     bars(engine, "HPG", {S[2]: walk(20.0, 21.0)[S[2]]})
-    assert fill(engine) == (1, 0, 0)
+    assert fill(engine) == (1, 0, 0, 0)
     assert outcomes(engine)[("HPG", "fake/model")][0] == pytest.approx(0.05)  # t+20 is S[20], not S[21]
 
 
@@ -261,7 +274,7 @@ def test_a_session_stored_during_the_run_is_left_for_the_next_run(engine: Engine
     with engine.begin() as connection:
         # without the bound, S[21] would be the twentieth stored date after S[0], and the calendar, built up to S[20],
         # would count 20 working days in (S[0], S[21]]: the row would be filled from a 21-session window
-        assert fill_outcomes(connection, sync_commits_a_session) == (0, 0, 0)
+        assert fill_outcomes(connection, sync_commits_a_session) == (0, 0, 0, 0)
     assert outcomes(engine) == {("HPG", "fake/model"): (None, None, None, None)}
 
 
@@ -272,7 +285,7 @@ def test_a_holiday_is_not_a_missing_session(engine: Engine) -> None:
     closes = dict(zip([day for day in S if day != S[2]], walk(20.0, 21.0).values(), strict=False))
     bars(engine, "HPG", closes)
     decide(engine, "HPG")
-    assert fill(engine, days_off=(S[2],)) == (1, 0, 0)
+    assert fill(engine, days_off=(S[2],)) == (1, 0, 0, 0)
     assert outcomes(engine)[("HPG", "fake/model")][0] == pytest.approx(0.05)  # S[21] is the twentieth after S[0]
 
 
@@ -280,7 +293,7 @@ def test_every_model_of_a_symbol_gets_the_outcome(market: Engine) -> None:
     stock(market, "HPG", 20.0, 21.0)
     decide(market, "HPG", model="a/one")
     decide(market, "HPG", model="b/two")
-    assert fill(market) == (2, 0, 0)
+    assert fill(market) == (2, 0, 0, 0)
     assert outcomes(market)[("HPG", "a/one")] == outcomes(market)[("HPG", "b/two")]
 
 
@@ -289,9 +302,9 @@ def test_a_second_run_changes_nothing(market: Engine) -> None:
     bars(market, "FPT", walk(50.0, 40.0) | {S[1]: 40.0})  # left empty for good
     decide(market, "HPG")
     decide(market, "FPT")
-    assert fill(market) == (1, 0, 1)
+    assert fill(market) == (1, 0, 0, 1)
     table = outcomes(market)
-    assert fill(market) == (0, 0, 1)  # the filled row is not touched again; the empty one is due and still empty
+    assert fill(market) == (0, 0, 0, 1)  # the filled row is not touched again; the empty one is due and still empty
     assert outcomes(market) == table
 
 
@@ -304,9 +317,9 @@ def test_a_row_answered_again_is_filled_again(market: Engine) -> None:
         connection.execute(
             text("UPDATE vn_stock_decisions SET hit = NULL, return_20 = NULL, percentile_20 = NULL, hit10_20 = NULL")
         )
-    assert fill(market) == (1, 0, 0)
+    assert fill(market) == (1, 0, 0, 0)
     assert outcomes(market) == table
 
 
 def test_no_decision_does_nothing(market: Engine) -> None:
-    assert fill(market) == (0, 0, 0)
+    assert fill(market) == (0, 0, 0, 0)

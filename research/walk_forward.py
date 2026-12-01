@@ -86,14 +86,16 @@ def nonoverlap_t(per_session: pd.Series) -> float:
 
 
 def _session(rows: pd.DataFrame) -> pd.Series:
-    k = max(1, round(len(rows) / 5))
-    top, bottom = rows.nlargest(k, "pred"), rows.nsmallest(k, "pred")
+    """The session's metrics on its rows with an outcome only, so the top and bottom fifths and the lift compare the
+    same rows (a row without `fwd_return_20` has no `top20_20` either)."""
     known = rows[rows["fwd_return_20"].notna()]
+    k = max(1, round(len(known) / 5))
+    top, bottom = known.nlargest(k, "pred"), known.nsmallest(k, "pred")
     return pd.Series(
         {
             "ic": known["pred"].rank().corr(known["fwd_return_20"].rank()),  # Spearman, without scipy
             "top_bottom": top["fwd_return_20"].mean() - bottom["fwd_return_20"].mean(),
-            "lift": top["top20_20"].mean() - rows["top20_20"].mean(),
+            "lift": top["top20_20"].mean() - known["top20_20"].mean(),
         }
     )
 

@@ -18,8 +18,9 @@ counts every symbol decided on t: the screen kept it, even if bars re-stored sin
 just under MIN_TURNOVER. Only the symbols with an outcome (the rules below) are ranked.
 
 The rank of a symbol depends on the others of its session, so a bar stored late (a backfill) can change labels already
-filled. `_FILL` therefore recomputes every decision of the last REFRESH_SESSIONS stored sessions on each run and writes
-the ones that changed; an older decision is final, filled or not.
+filled, and a bar re-stored with a move beyond MAX_MOVE can break a window already filled. `_FILL` therefore recomputes
+every due decision of the last REFRESH_SESSIONS stored sessions on each run and writes the ones that changed, emptying
+an outcome whose window no longer qualifies; an older decision is final, filled or not.
 
 The label has two forms that must change together: `_FILL` (SQL, the decisions) and `outcome` plus `rank` (Python, the
 feature panel, whose 34,000 rows the SQL would not scale to). `tests/libs/decision/test_panel.py` checks that both give
@@ -125,29 +126,36 @@ labels AS (
         move_20 >= CAST(:target_forecast AS numeric) AS hit10_20
     FROM ranked
 ),
+target AS (  -- every due decision with its outcome now: none (all null) when its window no longer qualifies
+    SELECT pending.date, pending.symbol, pending.model_name, pending.hit AS before,
+        labels.return_20, labels.percentile_20, labels.hit, labels.hit10_20
+    FROM pending
+    JOIN days ON days.t = pending.date
+    LEFT JOIN labels ON labels.t = pending.date AND labels.symbol = pending.symbol
+),
 written AS (
     UPDATE vn_stock_decisions AS d
-    SET return_20 = labels.return_20, percentile_20 = labels.percentile_20, hit = labels.hit,
-        hit10_20 = labels.hit10_20
-    FROM labels
-    WHERE (d.date, d.symbol) = (labels.t, labels.symbol)
-      AND d.date >= CAST(:first AS date)
+    SET return_20 = target.return_20, percentile_20 = target.percentile_20, hit = target.hit,
+        hit10_20 = target.hit10_20
+    FROM target
+    WHERE (d.date, d.symbol, d.model_name) = (target.date, target.symbol, target.model_name)
       AND (d.return_20, d.percentile_20, d.hit, d.hit10_20)
-          IS DISTINCT FROM (labels.return_20, labels.percentile_20, labels.hit, labels.hit10_20)
-    RETURNING d.date, d.symbol, d.model_name
+          IS DISTINCT FROM (target.return_20, target.percentile_20, target.hit, target.hit10_20)
+    RETURNING target.before, target.hit
 )
 SELECT
-    (SELECT count(*) FROM written JOIN pending USING (date, symbol, model_name) WHERE pending.hit IS NULL) AS filled,
-    (SELECT count(*) FROM written JOIN pending USING (date, symbol, model_name) WHERE pending.hit IS NOT NULL)
-        AS refreshed,
-    (SELECT count(*) FROM pending JOIN days ON days.t = pending.date WHERE pending.hit IS NULL) AS due
+    (SELECT count(*) FROM written WHERE before IS NULL) AS filled,
+    (SELECT count(*) FROM written WHERE before IS NOT NULL AND hit IS NOT NULL) AS refreshed,
+    (SELECT count(*) FROM written WHERE before IS NOT NULL AND hit IS NULL) AS cleared,
+    (SELECT count(*) FROM target WHERE hit IS NULL) AS left_empty
 """)
 
 
 class Counts(NamedTuple):
     filled: int  # empty before, filled now
     refreshed: int  # filled before, changed by a bar stored since (the session's ranking moved)
-    left_empty: int  # due, still empty: a missing bar or session, a move beyond the band
+    cleared: int  # filled before, emptied: a bar stored since breaks its window (a move beyond the band)
+    left_empty: int  # due, empty after the run: a missing bar or session, a move beyond the band
 
 
 def fill_outcomes(connection: Connection, is_working_day: Callable[[dt.date], bool]) -> Counts:
@@ -170,8 +178,7 @@ def fill_outcomes(connection: Connection, is_working_day: Callable[[dt.date], bo
         "first": first,
         "last": last,
     }
-    filled, refreshed, due = connection.execute(_FILL, params).one()
-    return Counts(filled, refreshed, due - filled)
+    return Counts(*connection.execute(_FILL, params).one())
 
 
 def _numeric(value: float) -> Decimal:
