@@ -511,8 +511,47 @@ jobs:
           success-message: Stored the Kronos-base decisions of the candidates
           failure-message: Pipeline failed, can not get or store the Kronos-base decisions
 
+  # Sends the session's decisions to the channels (Telegram) once every decider has ended (docs/plans/phase-2-llm-decision.md,
+  # steps 7 and 8): an overview, then one message per symbol at least one decider answered buy for, with every
+  # decider's answer and a reason written by the LLM. It waits for every decider, also one that failed (its answers
+  # show as missing), but never runs when the filter did not succeed: that includes a failed or skipped
+  # vn_stock_analyze, so nothing goes out from empty or stale data. A new decider job goes into `needs` here too.
+  vn_stock_decision_notify:
+    name: vn stock decision notify
+    needs: [vn_stock_decision_filter, vn_stock_llm_decision, vn_stock_jev_decision, vn_stock_logistic_decision, vn_stock_lightgbm_decision, vn_stock_tabicl_decision, vn_stock_chronos_decision, vn_stock_tirex_decision, vn_stock_kronos_decision]
+    if: ${{ !cancelled() && needs.vn_stock_decision_filter.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30  # one LLM call per buy call, 8 at a time, 5 minutes at most each, then 3 s between messages
+    environment: production  # DATABASE_URL, OPENROUTER_API_KEY and TELEGRAM_* are environment secrets, LLM_MODEL an environment variable; limited to master
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-env
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: vn-stock-decision-input
+          path: out
+      - name: Send the decisions to the channels
+        # exit 0 = everything delivered (nothing is sent without a candidate), 1 = a channel failed after the rest went
+        # out; the log and the job summary carry counts only (the repository is public)
+        run: uv run --no-sync python -m scripts.vn_stock_decision_notify
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}  # the model that writes the buy calls' reasons, the LLM decider's
+      - if: always()
+        uses: ./.github/actions/pipeline-state
+        with:
+          pipeline: vn_stock_decision_notify
+          job-status: ${{ job.status }}
+          success-message: Sent the decisions to the channels
+          failure-message: Pipeline failed, can not send the decisions to every channel
+
   notification:
-    needs: [start-analyze, install, vn_stock_screen, vn_stock_decision_outcome, vn_stock_get_history, vn_stock_analyze, vn_stock_decision_filter, vn_stock_llm_decision, vn_stock_jev_decision, vn_stock_logistic_decision, vn_stock_lightgbm_decision, vn_stock_tabicl_decision, vn_stock_chronos_decision, vn_stock_tirex_decision, vn_stock_kronos_decision]  # each job added to this workflow goes here too
+    needs: [start-analyze, install, vn_stock_screen, vn_stock_decision_outcome, vn_stock_get_history, vn_stock_analyze, vn_stock_decision_filter, vn_stock_llm_decision, vn_stock_jev_decision, vn_stock_logistic_decision, vn_stock_lightgbm_decision, vn_stock_tabicl_decision, vn_stock_chronos_decision, vn_stock_tirex_decision, vn_stock_kronos_decision, vn_stock_decision_notify]  # each job added to this workflow goes here too
     if: always()  # also after a failed or skipped job: it only reads the state files they wrote
     runs-on: ubuntu-latest
     steps:
