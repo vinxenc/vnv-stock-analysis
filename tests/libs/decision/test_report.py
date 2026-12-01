@@ -1,5 +1,8 @@
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 from libs.decision.candidates import Candidate, build_input
 from libs.decision.models import Verdict
 from libs.decision.report import WRITER, Answer, BuyCallText, buy_calls, is_buy_call, overview
@@ -95,3 +98,10 @@ def test_a_reason_the_model_cannot_write_falls_back_to_the_stored_ones(tmp_path:
     stored = {"HPG": {name: answer._replace(reason=None) for name, answer in ANSWERS["HPG"].items()}}
     (text,) = buy_calls(DAY, listed[:1], stored, MODELS[:2], Writer(fail={"HPG"}), "x/model", Log())
     assert "(Không có lý do: LLM lỗi.)" in text
+
+
+def test_a_blank_text_is_no_answer() -> None:
+    """OpenRouter turns the validation error into an LLMError, so the stored reasons are used instead."""
+    with pytest.raises(ValidationError):
+        BuyCallText.model_validate_json('{"text": " \\n "}')
+    assert BuyCallText.model_validate_json('{"text": " MACD cắt lên. "}').text == "MACD cắt lên."

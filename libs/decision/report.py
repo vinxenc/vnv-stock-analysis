@@ -8,6 +8,8 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
+from pydantic import field_validator
+
 from libs.analysis.models import Model
 from libs.decision.candidates import MIN_SCORE, Candidate
 from libs.decision.models import Verdict
@@ -20,14 +22,15 @@ FOOTER = "Chỉ để tham khảo, không phải khuyến nghị đầu tư."
 
 WRITER = """\
 You write the reason part of one message in Vietnamese, for a Telegram channel, about one stock listed in Vietnam \
-(HOSE) that most of the screening models answered "buy" for, for a short holding period. The user message is one JSON \
-object: the session date (`session`), the `candidate` with its screening score (0 to 100), its theme scores, its \
-technical indicators with their raw values, its flags and its last daily bars up to the session (adjusted prices, \
+(HOSE) that at least one of the screening models answered "buy" for, for a short holding period. The user message is \
+one JSON object: the session date (`session`), the `candidate` with its screening score (0 to 100), its theme scores, \
+its technical indicators with their raw values, its flags and its last daily bars up to the session (adjusted prices, \
 thousand VND), and `answers`: each model's decision, its probability of buy (0 to 1) and its reason when it gave one.
 
 Write `text`: 3 to 6 sentences, plain text without Markdown or headings (the symbol, the score and every model's \
-answer are already printed above your text). Say why the models favour the symbol, naming the data points that support \
-it (indicators, price and volume of the last bars), then the main risk visible in the same data.
+answer are already printed above your text). Say why the models that answered buy favour the symbol, naming the data \
+points that support it (indicators, price and volume of the last bars), then the main risk visible in the same data, \
+with what the models that answered skip may see.
 
 Use only the data given. Do not use or invent news, financials, events, other symbols, price targets or stop levels. \
 An indicator whose status is `unavailable` has no value: never guess it."""
@@ -48,6 +51,15 @@ type Answers = dict[str, dict[str, Answer]]  # symbol -> model_name -> answer
 
 class BuyCallText(Model):
     text: str
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        """A blank text fits the JSON schema, but is no reason: it fails here, so the stored reasons are used. A
+        validator, not `Field(min_length=1)`: the JSON schema sent for structured output takes no bounds."""
+        if not value.strip():
+            raise ValueError("blank")
+        return value.strip()
 
 
 def buys(answers: dict[str, Answer]) -> int:
