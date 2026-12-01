@@ -14,14 +14,16 @@ from pathlib import Path
 
 import numpy as np
 
-from libs.decision.base import BaseDecider, Decision
+from libs.decision.base import BaseDecider, Decision, verdict
 from libs.decision.candidates import Bar, Candidate, read_bars
-from libs.decision.models import Decider, Verdict
-from libs.decision.outcome import HORIZON, TARGET
+from libs.decision.models import Decider
 from libs.logger import Logger, LogxideLogger
 
+# The 5-session question these deciders still answer: Phase 6 step 3 moves them to 20 steps and +10% (`hit10_20`)
+# under new `model_name`s, since their rows carry no prompt version.
+HORIZON = 5
+TARGET = 0.03
 BARS = 260  # the history's window (`HISTORY_SESSIONS`): Kronos's max context is 512
-BUY = 0.5  # the models' own threshold until step 9 sets one
 THREADS = 2
 KRONOS_PATHS = 20  # sampled paths: P moves in steps of 1 / 20
 CHRONOS_LEVELS = (0.01, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85)
@@ -177,7 +179,7 @@ class ForecastDecider(BaseDecider):
         self.log.info("%s: %d candidates forecast for %s", self.model_name, len(series), session)
         return {
             candidate.symbol: Decision(
-                decision=Verdict.BUY if probability >= BUY else Verdict.SKIP,
+                decision=verdict(probability),
                 probability=probability,
                 input={"bars": len(bars), "first_bar": str(bars[0].date), "close": bars[-1].close, **forecast},
             )

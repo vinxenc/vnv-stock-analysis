@@ -87,6 +87,18 @@ def test_one_decision_per_candidate_with_what_it_was_judged_from(tmp_path: Path)
     assert log == [f"{MODEL} through fake: 2 of 2 calls answered, 2000 input tokens, 400 output tokens"]
 
 
+@pytest.mark.parametrize(
+    ("own", "probability", "decision"),
+    [(Verdict.SKIP, 0.35, Verdict.BUY), (Verdict.BUY, 0.3499, Verdict.SKIP), (Verdict.SKIP, 0.2, Verdict.SKIP)],
+)
+def test_the_code_decides_from_the_probability_and_keeps_the_models_choice(
+    tmp_path: Path, own: Verdict, probability: float, decision: Verdict
+) -> None:
+    provider = FakeProvider(HPG=Answer(decision=own, probability=probability, reason="Vừa."))
+    hpg = LlmDecider(provider, MODEL, Messages()).decide_all(DAY, candidates(tmp_path, "HPG"))["HPG"]
+    assert (hpg.decision, hpg.input["model_decision"]) == (decision, own)
+
+
 def test_a_failure_stops_the_run_and_still_logs_the_tokens_spent(tmp_path: Path) -> None:
     provider = FakeProvider(HPG=buy(), FPT=LLMError("no answer"))
     log = Messages()

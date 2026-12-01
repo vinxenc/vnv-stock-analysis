@@ -60,9 +60,11 @@ def test_one_decision_per_candidate_from_the_probability_of_buy(tmp_path: Path) 
     assert log == [f"{MODEL} through openrouter: 1 of 1 calls answered, 900 input tokens, 0 output tokens"]
 
 
-def test_a_skip(tmp_path: Path) -> None:
-    decision = JevDecider(FakeOpenRouter(body(choice("skip", 0.2)))).decide_all(DAY, candidates(tmp_path, "HPG"))
-    assert (decision["HPG"].decision, decision["HPG"].probability) == (Verdict.SKIP, 0.2)
+@pytest.mark.parametrize(("buy", "decision"), [(0.2, Verdict.SKIP), (0.4, Verdict.BUY)])
+def test_the_code_decides_from_the_probability_of_buy(tmp_path: Path, buy: float, decision: Verdict) -> None:
+    answer = choice("skip", buy)  # Jev's own choice is skip either way: kept in `input`, not stored as the decision
+    hpg = JevDecider(FakeOpenRouter(body(answer))).decide_all(DAY, candidates(tmp_path, "HPG"))["HPG"]
+    assert (hpg.decision, hpg.probability, hpg.input["model_decision"]) == (decision, buy, Verdict.SKIP)
 
 
 def test_no_usage_keeps_the_answer(tmp_path: Path) -> None:

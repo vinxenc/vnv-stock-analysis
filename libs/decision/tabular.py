@@ -1,9 +1,9 @@
 """The tabular deciders of Phase 2 step 5b (experiments, user 2026-11-29): logistic regression, LightGBM and TabICL on
-the panel's 35 inputs, label `hit_3pct_5`. Every configuration is fixed in docs/plans/phase-2-llm-decision.md, step 5b,
+the panel's 35 inputs, label `top20_20`. Every configuration is fixed in docs/plans/phase-2-llm-decision.md, step 5b,
 and named by `model_name`.
 
 Each run rebuilds the panel from the stored prices **up to the session only**, so a late run never sees a bar after
-`t`: the training rows are the panel rows whose label is known from those bars (their fifth session is on or before
+`t`: the training rows are the panel rows whose label is known from those bars (their twentieth session is on or before
 `t`), and the query rows are the candidates' rows of `t`. A model is fitted on every run; nothing is stored but the
 answers. The fit-and-predict functions take plain rows (no pandas), and `research/` imports them for the later
 backtest. scikit-learn, LightGBM, TabICL and torch are imported inside them: CI's test job installs only `dev`.
@@ -17,16 +17,15 @@ import numpy as np
 from sqlalchemy import Engine
 
 from libs.decision import panel
-from libs.decision.base import BaseDecider, Decision
+from libs.decision.base import BaseDecider, Decision, verdict
 from libs.decision.candidates import Candidate
-from libs.decision.models import Decider, Verdict
+from libs.decision.models import Decider
 from libs.decision.outcome import HORIZON
 from libs.indicators import TalibIndicators
 from libs.logger import Logger, LogxideLogger
 
-LABEL = "hit_3pct_5"
+LABEL = "top20_20"
 FEATURES = [*panel.INPUTS.values(), *panel.EXTRA]  # the 35 inputs
-BUY = 0.5  # the models' own threshold until step 9 sets one
 C_GRID = (0.001, 0.01, 0.1, 1.0, 10.0)  # Phase 3's grid and inner folds
 INNER_MONTHS = 3
 LGB_PARAMS = {
@@ -228,7 +227,7 @@ class TabularDecider(BaseDecider):
         window = {"train_rows": len(train), "train_from": str(train[0]["date"]), "train_to": str(train[-1]["date"])}
         return {
             row["symbol"]: Decision(
-                decision=Verdict.BUY if probability >= BUY else Verdict.SKIP,
+                decision=verdict(probability),
                 probability=probability,
                 input={**window, "row": {name: row[name] for name in FEATURES}},
             )
@@ -237,7 +236,7 @@ class TabularDecider(BaseDecider):
 
 
 MODELS: dict[str, tuple[str, FitPredict]] = {
-    "logistic": ("sklearn/logistic-hit_3pct_5-35", logistic),
-    "lightgbm": ("lightgbm/hit_3pct_5-35", lightgbm),
-    "tabicl": ("tabicl/v2-90-sessions", tabicl),
+    "logistic": ("sklearn/logistic-top20_20-35", logistic),
+    "lightgbm": ("lightgbm/top20_20-35", lightgbm),
+    "tabicl": ("tabicl/v2-90-sessions-top20_20", tabicl),
 }

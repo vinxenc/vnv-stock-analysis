@@ -1,5 +1,5 @@
-"""An experimental decider of Phase 2 step 5b (user, 2026-11-29): Phase 3's LightGBM on `hit_3pct_5`, 35 raw inputs,
-isotonic probability, buy when P(+3% in 5 sessions) >= 0.5.
+"""An experimental decider of Phase 2 step 5b (user, 2026-11-29): Phase 3's LightGBM on `top20_20`, 35 raw inputs,
+isotonic probability, buy when P(top20_20) >= 0.5.
 
 Usage: uv run --group tabular python -m scripts.vn_stock_lightgbm_decision [input_json]
 Default: out/vn_stock_decision_input.json. Needs $DATABASE_URL (the panel is rebuilt from the stored prices up to the

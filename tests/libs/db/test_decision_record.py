@@ -38,7 +38,8 @@ def test_every_decider_and_verdict_is_accepted_and_the_outcome_starts_empty(engi
         connection.execute(insert(DecisionRecord), rows)
         stored = connection.execute(select(DecisionRecord.__table__)).mappings().all()
     assert len(stored) == len(rows)
-    assert all(row["return_5"] is None and row["hit"] is None and row["reason"] is None for row in stored)
+    outcome = ("return_20", "percentile_20", "hit", "hit10_20", "reason")
+    assert all(row[name] is None for row in stored for name in outcome)
     assert all(row["created_at"].tzinfo is not None for row in stored)  # filled by Postgres, timezone-aware
 
 
@@ -50,6 +51,8 @@ def test_every_decider_and_verdict_is_accepted_and_the_outcome_starts_empty(engi
         ({"probability": 1.3}, "ck_vn_stock_decisions_probability"),
         ({"probability": -0.1}, "ck_vn_stock_decisions_probability"),
         ({"probability": float("nan")}, "ck_vn_stock_decisions_probability"),
+        ({"percentile_20": 1.01}, "ck_vn_stock_decisions_percentile_20"),
+        ({"percentile_20": -0.01}, "ck_vn_stock_decisions_percentile_20"),
     ],
 )
 def test_a_bad_value_is_refused(engine: Engine, change: dict[str, object], constraint: str) -> None:

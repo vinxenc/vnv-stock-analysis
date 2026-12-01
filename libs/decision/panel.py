@@ -26,7 +26,7 @@ from libs.analysis.models import IndicatorResult
 from libs.analysis.report import symbol_result
 from libs.constants import HISTORY_SESSIONS, MIN_COVERAGE, MIN_TURNOVER, TURNOVER_SESSIONS
 from libs.db.models import Price, Ranking
-from libs.decision.outcome import MAX_MOVE, outcome
+from libs.decision.outcome import MAX_MOVE, outcome, rank
 from libs.indicators import Indicators
 
 DROPPED = (5, 17, 19)  # Option B: #5 and #17 need 200 and 250 rows; #19 is #1's raw value again
@@ -51,7 +51,7 @@ EXTRA = (
 EXTRA_SESSIONS, DRAWDOWN_SESSIONS = 20, 60
 UP_LIMIT = (1 + CEILING) * (1 - CEILING_TOLERANCE) - 1  # a ceiling close, as `gates.flags` tells one
 DOWN_LIMIT = (1 - CEILING) * (1 + CEILING_TOLERANCE) - 1
-LABELS = ("fwd_return_5", "excess_return_5", "beat_median", "hit_3pct_5")
+LABELS = ("fwd_return_20", "excess_return_20", "beat_median", "top20_20")  # `outcome.rank`: return_20 and hit
 UP_DAY_SINCE = "up_day"  # #12 stores this key since #33 (2026-11-16); older rows hold the gated value instead
 REL_TOL, ABS_TOL = 1e-6, 1e-9  # the windows are the same, so only float noise is allowed
 
@@ -146,22 +146,25 @@ def build_panel(
     prices: Prices, start: dt.date, end: dt.date, is_working_day: Callable[[dt.date], bool], indicators: Indicators
 ) -> list[dict]:
     """One row per (date, symbol) of the universe, for every stored session in [start, end] that `screen` would accept
-    (a working day, not a partial sync). A cell is None when it cannot be computed; the labels are None until t+5 is
-    stored (and wherever `outcome` leaves them empty). A skipped session still counts in t+5, as in `_FILL`.
+    (a working day, not a partial sync). A cell is None when it cannot be computed; the labels are None until t+20 is
+    stored (and wherever `outcome` leaves them empty). A skipped session still counts in t+20, as in `_FILL`.
     `prices`: what `load_prices` returned."""
     dates = {symbol: [row.date for row in rows] for symbol, rows in prices.items()}
-    closes = {symbol: {row.date: row.close for row in rows} for symbol, rows in prices.items()}
+    by_date = {symbol: {row.date: row for row in rows} for symbol, rows in prices.items()}
     sessions = sorted({day for days in dates.values() for day in days})
     panel = []
     for index, t in enumerate(sessions):
         if not start <= t <= end or not is_working_day(t):
             continue
-        before = [bars for bars in closes.values() if index and sessions[index - 1] in bars]
+        before = [bars for bars in by_date.values() if index and sessions[index - 1] in bars]
         if sum(t in bars for bars in before) < MIN_COVERAGE * len(before):  # a partial sync, which `screen` refuses
             continue
         rows = []
-        for symbol, (raws, _, turnover, score) in replay(prices, dates, t, indicators).items():
-            labelled = outcome(sessions, index, closes[symbol], is_working_day)
+        universe = replay(prices, dates, t, indicators)
+        outcomes = {symbol: outcome(sessions, index, by_date[symbol], is_working_day) for symbol in universe}
+        labels = rank({symbol: known for symbol, known in outcomes.items() if known is not None})
+        for symbol, (raws, _, turnover, score) in universe.items():
+            labelled = labels.get(symbol)
             rows.append(
                 {
                     "date": t,
@@ -170,15 +173,15 @@ def build_panel(
                     **{name: _input(raws[id_], name) for id_, name in INPUTS.items()},
                     **extra_inputs(_window(prices[symbol], dates[symbol], t)),
                     "score": score,
-                    "fwd_return_5": None if labelled is None else labelled[0],
-                    "hit_3pct_5": None if labelled is None else int(labelled[1]),
+                    "fwd_return_20": None if labelled is None else labelled.return_20,
+                    "top20_20": None if labelled is None else int(labelled.hit),
                 }
             )
-        known = [row["fwd_return_5"] for row in rows if row["fwd_return_5"] is not None]
+        known = [row["fwd_return_20"] for row in rows if row["fwd_return_20"] is not None]
         middle = median(known) if known else None
         for row in rows:
-            forward = row["fwd_return_5"]
-            row["excess_return_5"] = None if forward is None else forward - middle
+            forward = row["fwd_return_20"]
+            row["excess_return_20"] = None if forward is None else forward - middle
             row["beat_median"] = None if forward is None else int(forward > middle)
         panel.extend(rows)
     return panel

@@ -1,4 +1,4 @@
-"""Phase 2 step 5: the TabICL backtest on the walk-forward of `research/walk_forward.py`, label `hit_3pct_5`. The
+"""Phase 2 step 5: the TabICL backtest on the walk-forward of `research/walk_forward.py`, label `top20_20`. The
 configuration and the go / no-go are fixed in docs/plans/phase-2-llm-decision.md, step 5, before this was run.
 
 Usage: uv run --group research --group tabicl python -m research.tabicl_backtest [features_csv] [output_md]
@@ -20,8 +20,8 @@ from research.walk_forward import evaluate, load, walk_forward
 
 CONTEXT_SESSIONS = 90  # the last sessions of each training window
 THREADS = 2
-LABEL = "hit_3pct_5"
-FEATURES = INPUTS + list(EXTRA)  # the 35 inputs of the kept hit_3pct_5 configuration, raw
+LABEL = "top20_20"
+FEATURES = INPUTS + list(EXTRA)  # the 35 inputs of the kept top20_20 configuration, raw
 MOST_MONTHS = 6  # of the 10 test months
 log = LogxideLogger("tabicl_backtest")
 
@@ -69,7 +69,7 @@ def main(features_csv: Path = Path("out/features_step4.csv"), output_md: Path = 
     predicted[["date", "symbol", "month", "pred"]].to_csv(output_md.with_name("tabicl_predictions.csv"), index=False)
     tabicl = evaluate(predicted, probability=True)
     brier = {p: r["monthly"]["brier_skill"].round(4).to_dict() for p, r in tabicl.items()}
-    out = ["# TabICL backtest, `hit_3pct_5`", "", markdown({"tabicl": tabicl, **baselines})]
+    out = ["# TabICL backtest, `top20_20`", "", markdown({"tabicl": tabicl, **baselines})]
     out += ["", f"Monthly Brier skill: {brier}", "", *verdict(tabicl, baselines)]
     output_md.write_text("\n".join(out) + "\n", encoding="utf-8")
     log.info(f"TabICL backtest written to {output_md}")

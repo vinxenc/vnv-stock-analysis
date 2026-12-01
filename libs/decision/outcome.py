@@ -1,35 +1,55 @@
-"""The outcome of a decision, defined once (docs/plans/phase-2-llm-decision.md, step 6; Phase 3 reuses it).
+"""The outcome of a decision, defined once (docs/plans/phase-6-20-session-horizon.md, step 1; Phase 2 step 6 built the
+first, 5-session form; the feature panel reuses it).
 
 `t+HORIZON` is the HORIZON-th market session after `t`: the HORIZON-th distinct date after `t` in `vn_stock_prices`, all
-symbols. `hit` is set for every decision, buy or skip: true when `close(t+HORIZON) >= close(t) * (1 + TARGET)`, i.e. the
-price reached the target, not "the decision was right".
+symbols. Every decision gets three answers, buy or skip alike (they say what the price did, not whether the decision was
+right):
 
-The label has two forms that must change together: `_FILL` (SQL, the decisions) and `outcome` (Python, the feature panel
-of Phase 3, whose 34,000 rows the SQL's per-row subqueries would not scale to). `tests/libs/decision/test_panel.py`
-checks that both give the same answer on every rule.
+- `return_20`: bought at the open of t+1 (the first price a decision taken after the close can get), sold at the close
+  of t+HORIZON.
+- `hit` is the label `top20_20`: `return_20` is above the 80th percentile of the session's universe (more than
+  `1 - TOP_SHARE` of the other symbols returned less, `percentile_20`), or at least `BIG_MOVE`.
+- `hit10_20`: `close(t+HORIZON) >= close(t) * (1 + TARGET_FORECAST)`, the event the forecast deciders answer (they
+  forecast closes only, from the close of t).
+
+The universe of t is the screen's (`scripts/vn_stock_screen.py`, replayed by `panel.replay`): a traded bar on t and an
+average `close × volume` over the symbol's last TURNOVER_SESSIONS rows up to t of at least MIN_TURNOVER. Only its
+symbols with an outcome (the rules below) are ranked.
+
+The label has two forms that must change together: `_FILL` (SQL, the decisions) and `outcome` plus `rank` (Python, the
+feature panel, whose 34,000 rows the SQL would not scale to). `tests/libs/decision/test_panel.py` checks that both give
+the same answer on every rule.
 """
 
 import datetime as dt
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from decimal import Decimal
 from itertools import pairwise
+from typing import NamedTuple
 
 from sqlalchemy import Connection, text
 
-HORIZON = 5
-TARGET = 0.03
-MAX_MOVE = 0.075  # beyond HOSE's ±7% band (with a margin to keep a ceiling close): an ex-rights date, adjusted prices
+from libs.constants import MIN_TURNOVER, TURNOVER_SESSIONS
+from libs.db.models import Price
+
+HORIZON = 20
+TOP_SHARE = Decimal("0.2")  # top20_20: the top 20% of the session's universe ...
+BIG_MOVE = Decimal("0.20")  # ... or at least +20%
+TARGET_FORECAST = Decimal("0.10")  # hit10_20
+# One-day moves, so the same at any horizon: beyond HOSE's ±7% band (with a margin to keep a ceiling close) a change is
+# an ex-rights date on adjusted prices, where t and t+HORIZON are adjusted as of different days.
+MAX_MOVE = 0.075
 
 _RANGE = text(
     "SELECT (SELECT min(date) FROM vn_stock_decisions WHERE hit IS NULL), (SELECT max(date) FROM vn_stock_prices)"
 )
 
-# A row is filled only when the symbol has a bar on t and on each of the HORIZON sessions after it, none of them moving
+# A symbol has an outcome only when it has a bar on t and on each of the HORIZON sessions after it, none of them moving
 # beyond MAX_MOVE from the bar before: counting those bars in (t, t+HORIZON] checks both at once. The working days of
 # the holiday calendar in (t, t+HORIZON] must number HORIZON too: a session the sync missed for every symbol is absent
-# from the stored dates, which would stretch the window to six sessions. The return is computed in numeric, so an exact
-# +3% is a hit and `return_5` and `hit` cannot disagree.
-_FILL = text("""
+# from the stored dates, which would stretch the window by one. The returns and the rank are computed in numeric, so a
+# return exactly on a bound is a hit and the Python form gives the same answer.
+_FILL = text(f"""
 WITH pending AS (
     SELECT date, symbol, model_name FROM vn_stock_decisions WHERE hit IS NULL
 ),
@@ -37,45 +57,76 @@ sessions AS (
     SELECT date, row_number() OVER (ORDER BY date) AS n
     FROM (SELECT DISTINCT date FROM vn_stock_prices WHERE date >= (SELECT min(date) FROM pending)) AS dates
 ),
-due AS (
-    SELECT pending.*, s_end.date AS t_end
-    FROM pending
-    JOIN sessions s_start ON s_start.date = pending.date
+days AS (
+    SELECT s_start.date AS t, s_next.date AS t_next, s_end.date AS t_end
+    FROM (SELECT DISTINCT date FROM pending) AS decided
+    JOIN sessions s_start ON s_start.date = decided.date
+    JOIN sessions s_next ON s_next.n = s_start.n + 1
     JOIN sessions s_end ON s_end.n = s_start.n + :horizon
     WHERE s_end.date <= CAST(:last AS date)  -- a session stored after _RANGE is beyond the calendar: a later run's
 ),
-bars AS (
-    SELECT symbol, date, close, close / lag(close) OVER (PARTITION BY symbol ORDER BY date) - 1 AS change
-    FROM vn_stock_prices WHERE date >= (SELECT min(date) FROM pending)
-),
-outcome AS (
-    SELECT due.date, due.symbol, due.model_name, finish.close::numeric / start.close::numeric - 1 AS return_5
-    FROM due
-    JOIN bars start ON start.symbol = due.symbol AND start.date = due.date
-    JOIN bars finish ON finish.symbol = due.symbol AND finish.date = due.t_end
+complete AS (
+    SELECT days.* FROM days
     WHERE (
-        SELECT count(*) FROM bars
-        WHERE bars.symbol = due.symbol AND bars.date > due.date AND bars.date <= due.t_end
-          AND abs(bars.change) <= :max_move
-    ) = :horizon
-    AND (
         SELECT count(*) FROM unnest(CAST(:working_days AS date[])) AS working(day)
-        WHERE working.day > due.date AND working.day <= due.t_end
+        WHERE working.day > days.t AND working.day <= days.t_end
     ) = :horizon
+),
+bars AS (
+    SELECT symbol, date, open, close, volume,
+        close / lag(close) OVER (PARTITION BY symbol ORDER BY date) - 1 AS change,
+        avg(close * volume) OVER (
+            PARTITION BY symbol ORDER BY date ROWS BETWEEN {TURNOVER_SESSIONS - 1} PRECEDING AND CURRENT ROW
+        ) AS turnover
+    FROM vn_stock_prices
+),
+universe AS (
+    SELECT complete.*, start.symbol, start.close AS base
+    FROM complete JOIN bars start ON start.date = complete.t
+    WHERE start.volume > 0 AND start.turnover >= :min_turnover
+),
+whole AS (
+    SELECT universe.t, universe.symbol
+    FROM universe
+    JOIN bars ON bars.symbol = universe.symbol AND bars.date > universe.t AND bars.date <= universe.t_end
+    WHERE abs(bars.change) <= :max_move
+    GROUP BY universe.t, universe.symbol
+    HAVING count(*) = :horizon
+),
+known AS (
+    SELECT universe.t, universe.symbol,
+        finish.close::numeric / entry.open::numeric - 1 AS return_20,
+        finish.close::numeric / universe.base::numeric - 1 AS move_20
+    FROM universe
+    JOIN whole ON whole.t = universe.t AND whole.symbol = universe.symbol
+    JOIN bars entry ON entry.symbol = universe.symbol AND entry.date = universe.t_next
+    JOIN bars finish ON finish.symbol = universe.symbol AND finish.date = universe.t_end
+),
+ranked AS (
+    SELECT t, symbol, return_20, move_20,
+        rank() OVER (PARTITION BY t ORDER BY return_20) - 1 AS below,
+        count(*) OVER (PARTITION BY t) - 1 AS others
+    FROM known
 ),
 filled AS (
     UPDATE vn_stock_decisions AS d
-    SET return_5 = outcome.return_5::float8, hit = outcome.return_5 >= CAST(:target AS numeric)
-    FROM outcome
-    WHERE (d.date, d.symbol, d.model_name) = (outcome.date, outcome.symbol, outcome.model_name)
+    SET return_20 = ranked.return_20::float8,
+        percentile_20 = CASE WHEN ranked.others = 0 THEN 0 ELSE ranked.below::float8 / ranked.others END,
+        hit = ranked.below > (1 - CAST(:top_share AS numeric)) * ranked.others
+            OR ranked.return_20 >= CAST(:big_move AS numeric),
+        hit10_20 = ranked.move_20 >= CAST(:target_forecast AS numeric)
+    FROM ranked
+    WHERE (d.date, d.symbol) = (ranked.t, ranked.symbol) AND d.hit IS NULL
     RETURNING 1
 )
-SELECT (SELECT count(*) FROM filled) AS filled, (SELECT count(*) FROM due) AS due
+SELECT (SELECT count(*) FROM filled) AS filled,
+    (SELECT count(*) FROM pending JOIN days ON days.t = pending.date) AS due
 """)
 
 
 def fill_outcomes(connection: Connection, is_working_day: Callable[[dt.date], bool]) -> tuple[int, int]:
-    """Fill `return_5` and `hit` of every decision whose outcome is known. Returns (filled, due but left empty).
+    """Fill `return_20`, `percentile_20`, `hit` and `hit10_20` of every decision whose outcome is known. Returns
+    (filled, due but left empty).
 
     `is_working_day` is the holiday calendar (the script passes `scripts.vn_holiday`'s); it only guards against a
     missing session: t+HORIZON itself is counted in the stored dates.
@@ -85,7 +136,10 @@ def fill_outcomes(connection: Connection, is_working_day: Callable[[dt.date], bo
     params = {
         "horizon": HORIZON,
         "max_move": MAX_MOVE,
-        "target": TARGET,
+        "min_turnover": MIN_TURNOVER,
+        "top_share": TOP_SHARE,
+        "big_move": BIG_MOVE,
+        "target_forecast": TARGET_FORECAST,
         "working_days": [day for day in days if is_working_day(day)],
         "last": last,
     }
@@ -98,22 +152,50 @@ def _numeric(value: float) -> Decimal:
     return Decimal(format(value, ".15g"))
 
 
-def outcome(
-    sessions: list[dt.date], index: int, closes: dict[dt.date, float], is_working_day: Callable[[dt.date], bool]
-) -> tuple[float, bool] | None:
-    """`(return_5, hit)` of one symbol decided on `sessions[index]`, or None where `_FILL` leaves the row empty.
+class Outcome(NamedTuple):
+    return_20: Decimal  # from the open of t+1
+    move_20: Decimal  # from the close of t: hit10_20
 
-    `sessions` is every distinct date of `vn_stock_prices` (all symbols), ascending; `closes` the symbol's closes.
+
+class Label(NamedTuple):
+    return_20: float
+    percentile_20: float
+    hit: bool  # top20_20
+    hit10_20: bool
+
+
+def outcome(
+    sessions: list[dt.date], index: int, bars: Mapping[dt.date, Price], is_working_day: Callable[[dt.date], bool]
+) -> Outcome | None:
+    """The outcome of one symbol decided on `sessions[index]`, or None where `_FILL` leaves it out.
+
+    `sessions` is every distinct date of `vn_stock_prices` (all symbols), ascending; `bars` the symbol's rows by date.
     Same rules as `_FILL`: a bar on t and on each of the HORIZON sessions after it, no one-day change beyond MAX_MOVE
-    (in float, as the SQL), HORIZON working days in (t, t+HORIZON]; the return in numeric.
+    (in float, as the SQL), HORIZON working days in (t, t+HORIZON]; the returns in numeric.
     """
     window = sessions[index : index + HORIZON + 1]
-    if len(window) <= HORIZON or any(day not in closes for day in window):
+    if len(window) <= HORIZON or any(day not in bars for day in window):
         return None
-    if any(abs(closes[after] / closes[before] - 1) > MAX_MOVE for before, after in pairwise(window)):
+    if any(abs(bars[after].close / bars[before].close - 1) > MAX_MOVE for before, after in pairwise(window)):
         return None
     start, end = window[0], window[-1]
     if sum(is_working_day(start + dt.timedelta(days=n)) for n in range(1, (end - start).days + 1)) != HORIZON:
         return None
-    return_5 = _numeric(closes[end]) / _numeric(closes[start]) - 1
-    return float(return_5), return_5 >= Decimal(str(TARGET))
+    finish = _numeric(bars[end].close)
+    return Outcome(finish / _numeric(bars[window[1]].open) - 1, finish / _numeric(bars[start].close) - 1)
+
+
+def rank(outcomes: Mapping[str, Outcome]) -> dict[str, Label]:
+    """The labels of one session from the outcomes of its universe (the symbols with one), as `_FILL` ranks them."""
+    returns = sorted(known.return_20 for known in outcomes.values())
+    others = len(returns) - 1
+    labels = {}
+    for symbol, known in outcomes.items():
+        below = sum(value < known.return_20 for value in returns)
+        labels[symbol] = Label(
+            return_20=float(known.return_20),
+            percentile_20=below / others if others else 0.0,
+            hit=below > (1 - TOP_SHARE) * others or known.return_20 >= BIG_MOVE,
+            hit10_20=known.move_20 >= TARGET_FORECAST,
+        )
+    return labels

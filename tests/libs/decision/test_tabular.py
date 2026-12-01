@@ -89,9 +89,10 @@ def test_no_candidate_decides_nothing() -> None:
     assert TabularDecider("fake/t", Recorder(), lambda _s: [], Messages()).decide_all(DAY, []) == {}
 
 
-def test_a_low_probability_is_a_skip(tmp_path: Path) -> None:
-    decider = TabularDecider("fake/t", lambda _t, q, _u: [0.49] * len(q), lambda _s: fake_panel(), Messages())
-    assert decider.decide_all(DAY, candidates(tmp_path, "HPG"))["HPG"].decision == Verdict.SKIP
+@pytest.mark.parametrize(("probability", "decision"), [(0.35, Verdict.BUY), (0.3499, Verdict.SKIP)])
+def test_a_buy_from_the_shared_threshold(tmp_path: Path, probability: float, decision: Verdict) -> None:
+    decider = TabularDecider("fake/t", lambda _t, q, _u: [probability] * len(q), lambda _s: fake_panel(), Messages())
+    assert decider.decide_all(DAY, candidates(tmp_path, "HPG"))["HPG"].decision == decision
 
 
 def test_zscore_is_per_session_and_a_missing_or_constant_input_is_zero() -> None:

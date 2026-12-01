@@ -3,27 +3,47 @@ import datetime as dt
 import pytest
 from sqlalchemy import Engine, text
 
-from libs.decision.outcome import fill_outcomes
+from libs.decision.outcome import HORIZON, fill_outcomes
 
-# Eight market sessions (2026-11-07 and 08 are a weekend); MARKET trades on all of them, so they are the calendar.
-S = [dt.date(2026, 11, d) for d in (2, 3, 4, 5, 6, 9, 10, 11)]
+# 24 market sessions from Monday 2026-09-07, weekdays without a public holiday (the script tests use the real calendar);
+# MARKET trades on all of them, so they are the calendar.
+FIRST = dt.date(2026, 9, 7)
+S = [day for day in (FIRST + dt.timedelta(days=n) for n in range(40)) if day.weekday() < 5][:24]
+LIQUID = 100_000_000  # close × volume far above MIN_TURNOVER even at a close of 0.7
+END = HORIZON  # t+20 of a decision on S[0]
 
 
-def bars(engine: Engine, symbol: str, closes: dict[dt.date, float]) -> None:
-    rows = [{"symbol": symbol, "date": day, "close": close} for day, close in closes.items()]
+def bars(
+    engine: Engine,
+    symbol: str,
+    closes: dict[dt.date, float],
+    opens: dict[dt.date, float] | None = None,
+    volume: int = LIQUID,
+) -> None:
+    rows = [
+        {"symbol": symbol, "date": day, "open": (opens or {}).get(day, close), "close": close, "volume": volume}
+        for day, close in closes.items()
+    ]
     with engine.begin() as connection:
         connection.execute(
             text(
                 "INSERT INTO vn_stock_prices (symbol, source, unit, date, open, high, low, close, volume)"
-                " VALUES (:symbol, 'test', 'thousand VND', :date, :close, :close, :close, :close, 1)"
+                " VALUES (:symbol, 'test', 'thousand VND', :date, :open, :close, :close, :close, :volume)"
             ),
             rows,
         )
 
 
-def path(*closes: float, start: int = 0) -> dict[dt.date, float]:
-    """`closes` on consecutive sessions from S[start]."""
+def walk(first: float, last: float, start: int = 0, extra: int = 0) -> dict[dt.date, float]:
+    """Closes from S[start]: `first` on t and t+1 (so the open of t+1 is `first` too), then evenly (in log) to `last`
+    on t+20, kept for `extra` more sessions. Every one-day move is small."""
+    steps = [first * (last / first) ** (k / (HORIZON - 1)) for k in range(1, HORIZON - 1)]
+    closes = [first, first, *steps, last, *[last] * extra]
     return dict(zip(S[start:], closes, strict=False))
+
+
+def stock(engine: Engine, symbol: str, first: float, last: float, **kwargs: int) -> None:
+    bars(engine, symbol, walk(first, last, **kwargs))
 
 
 def decide(engine: Engine, symbol: str, day: dt.date = S[0], model: str = "fake/model") -> None:
@@ -37,10 +57,15 @@ def decide(engine: Engine, symbol: str, day: dt.date = S[0], model: str = "fake/
         )
 
 
-def outcomes(engine: Engine) -> list[tuple]:
+def outcomes(engine: Engine) -> dict[tuple[str, str], tuple]:
+    """(symbol, model) -> (return_20, percentile_20, hit, hit10_20)."""
     with engine.connect() as connection:
-        query = "SELECT symbol, model_name, return_5, hit FROM vn_stock_decisions ORDER BY 1, 2"
-        return [tuple(row) for row in connection.execute(text(query))]
+        query = "SELECT symbol, model_name, return_20, percentile_20, hit, hit10_20 FROM vn_stock_decisions"
+        return {(row[0], row[1]): tuple(row[2:]) for row in connection.execute(text(query))}
+
+
+def hits(engine: Engine) -> dict[str, bool | None]:
+    return {symbol: values[2] for (symbol, _), values in outcomes(engine).items()}
 
 
 def fill(engine: Engine, days_off: tuple[dt.date, ...] = ()) -> tuple[int, int]:
@@ -51,131 +76,186 @@ def fill(engine: Engine, days_off: tuple[dt.date, ...] = ()) -> tuple[int, int]:
 
 @pytest.fixture
 def market(engine: Engine) -> Engine:
-    bars(engine, "MARKET", path(*[10.0] * len(S)))
+    bars(engine, "MARKET", dict.fromkeys(S, 10.0), volume=1)  # the calendar, too illiquid to be in the universe
     return engine
 
 
 def test_a_due_decision_gets_its_outcome(market: Engine) -> None:
-    bars(market, "HPG", path(20.0, 20.2, 20.4, 20.4, 20.6, 21.0, 30.0))  # S[6] is after t+5: not used
-    bars(market, "FPT", path(50.0, 49.0, 48.0, 48.0, 48.5, 49.0))
-    decide(market, "HPG")
-    decide(market, "FPT")
+    for n, symbol in enumerate("ABCDEF", start=1):  # +1% to +6%
+        stock(market, symbol, 10.0, 10.0 + n / 10, extra=3)  # the sessions after t+20 are not used
+    decide(market, "F")
+    decide(market, "A")
     assert fill(market) == (2, 0)
-    assert outcomes(market) == [("FPT", "fake/model", pytest.approx(-0.02), False), ("HPG", "fake/model", 0.05, True)]
+    assert outcomes(market) == {
+        ("F", "fake/model"): (pytest.approx(0.06), 1.0, True, False),  # above the 5 others
+        ("A", "fake/model"): (pytest.approx(0.01), 0.0, False, False),
+    }
 
 
-def test_a_decision_without_its_fifth_session_waits(market: Engine) -> None:
-    bars(market, "HPG", path(*[20.0] * len(S)))
-    decide(market, "HPG", S[3])  # t+5 would be S[8], not stored yet
-    assert fill(market) == (0, 0)  # not due: not counted as left empty
-    assert outcomes(market) == [("HPG", "fake/model", None, None)]
+def test_only_the_top_20_percent_of_the_universe_is_a_hit(market: Engine) -> None:
+    symbols = [f"S{n:02}" for n in range(1, 12)]  # 11 symbols, +1% to +11%: 10 others each
+    for n, symbol in enumerate(symbols, start=1):
+        stock(market, symbol, 10.0, 10.0 + n / 10)
+        decide(market, symbol)
+    assert fill(market) == (11, 0)
+    assert [symbol for symbol, hit in sorted(hits(market).items()) if hit] == ["S10", "S11"]
+    assert outcomes(market)[("S09", "fake/model")][1] == 0.8  # exactly at the 80th percentile: not above it
+
+
+def test_a_tie_at_the_cutoff_is_not_above_it(market: Engine) -> None:
+    for n, symbol in enumerate("ABCD", start=1):
+        stock(market, symbol, 10.0, 10.0 + n / 10)
+    stock(market, "E", 10.0, 10.6)
+    stock(market, "F", 10.0, 10.6)  # E and F share the top: 4 of the 5 others below each, not more than 4
+    decide(market, "E")
+    decide(market, "F")
+    fill(market)
+    assert hits(market) == {"E": False, "F": False}
+
+
+@pytest.mark.parametrize(("last", "hit"), [(12.0, True), (11.9999, False)])
+def test_twenty_percent_is_a_hit_even_below_the_cutoff(market: Engine, last: float, hit: bool) -> None:
+    for n, symbol in enumerate("BCDEF", start=1):
+        stock(market, symbol, 10.0, 12.0 + n / 10)  # +21% to +25%: A is the lowest of the universe
+    stock(market, "A", 10.0, last)
+    decide(market, "A")
+    fill(market)
+    assert hits(market) == {"A": hit}
 
 
 @pytest.mark.parametrize(
-    ("start", "end", "hit"),
-    [(10.0, 10.3, True), (12.5, 12.875, True), (45.6, 46.968, True), (0.7, 0.721, True), (10.0, 10.2999, False)],
+    ("first", "last", "hit10"),
+    [(10.0, 11.0, True), (12.5, 13.75, True), (45.6, 50.16, True), (0.7, 0.77, True), (10.0, 10.9999, False)],
 )
-def test_exactly_three_percent_is_a_hit(market: Engine, start: float, end: float, hit: bool) -> None:
-    bars(market, "HPG", path(start, start, start, start, start, end))
+def test_exactly_ten_percent_from_the_close_of_t_is_a_hit10(
+    market: Engine, first: float, last: float, hit10: bool
+) -> None:
+    stock(market, "HPG", first, last)
     decide(market, "HPG")
     fill(market)
-    [(_, _, return_5, stored_hit)] = outcomes(market)
-    assert stored_hit is hit
-    assert (return_5 >= 0.03) is hit  # the stored return agrees with the hit
+    assert outcomes(market)[("HPG", "fake/model")][3] is hit10
+
+
+def test_the_return_is_bought_at_the_open_of_the_next_session(market: Engine) -> None:
+    bars(market, "HPG", walk(10.0, 11.0), opens={S[1]: 10.5})  # a gap up on t+1
+    decide(market, "HPG")
+    fill(market)
+    return_20, _, _, hit10 = outcomes(market)[("HPG", "fake/model")]
+    assert return_20 == pytest.approx(11.0 / 10.5 - 1)  # from the open of t+1
+    assert hit10 is True  # from the close of t: +10%
+
+
+def test_an_illiquid_symbol_is_not_in_the_universe(market: Engine) -> None:
+    stock(market, "HPG", 10.0, 10.1)
+    bars(market, "TINY", walk(10.0, 15.0), volume=10)  # +50%, but far below MIN_TURNOVER
+    decide(market, "HPG")
+    decide(market, "TINY")
+    assert fill(market) == (1, 1)  # TINY is due, but has no outcome outside the universe
+    assert outcomes(market)[("HPG", "fake/model")][1:3] == (0.0, False)  # alone in its universe
+
+
+def test_a_decision_without_its_twentieth_session_waits(market: Engine) -> None:
+    stock(market, "HPG", 20.0, 20.0, start=4)
+    decide(market, "HPG", S[4])  # t+20 would be S[24], not stored yet
+    assert fill(market) == (0, 0)  # not due: not counted as left empty
+    assert outcomes(market) == {("HPG", "fake/model"): (None, None, None, None)}
 
 
 def test_a_ceiling_close_is_kept(market: Engine) -> None:
-    bars(market, "HPG", path(20.0, 21.4, 22.89, 22.89, 22.89, 22.89))  # +7% twice: HOSE's band, rounded down to tick
+    closes = walk(22.89, 22.89) | {S[0]: 20.0, S[1]: 21.4}  # +7% twice: HOSE's band, rounded down to the tick
+    bars(market, "HPG", closes)
     decide(market, "HPG")
     assert fill(market) == (1, 0)
-    assert outcomes(market)[0][3] is True
 
 
 def test_an_ex_rights_gap_leaves_the_outcome_empty(market: Engine) -> None:
-    bars(market, "HPG", path(20.0, 20.0, 18.0, 18.0, 18.0, 18.0))  # -10% in one session: an adjustment, not a trade
+    bars(market, "HPG", walk(20.0, 18.0) | {S[2]: 18.0})  # -10% in one session: an adjustment, not a trade
     decide(market, "HPG")
     assert fill(market) == (0, 1)
-    assert outcomes(market) == [("HPG", "fake/model", None, None)]
+    assert outcomes(market) == {("HPG", "fake/model"): (None, None, None, None)}
 
 
 def test_a_move_before_the_session_decided_is_ignored(market: Engine) -> None:
-    bars(market, "HPG", path(10.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.6))
+    bars(market, "HPG", {S[0]: 10.0} | walk(20.0, 20.6, start=1))
     decide(market, "HPG", S[1])
     assert fill(market) == (1, 0)
 
 
-def test_a_symbol_halted_on_its_fifth_session_keeps_an_empty_outcome(market: Engine) -> None:
-    closes = path(20.0, 20.0, 20.0, 20.0, 20.0, 21.0, 21.0)
-    del closes[S[5]]  # trades again on S[6]: its own fifth bar would be a later session
+def test_a_symbol_halted_on_its_twentieth_session_keeps_an_empty_outcome(market: Engine) -> None:
+    closes = walk(20.0, 21.0, extra=1)
+    del closes[S[END]]  # trades again on S[21]: its own twentieth bar would be a later session
     bars(market, "HPG", closes)
     decide(market, "HPG")
     assert fill(market) == (0, 1)
 
 
 def test_a_missing_bar_in_between_leaves_the_outcome_empty(market: Engine) -> None:
-    closes = path(20.0, 20.0, 20.0, 20.0, 20.0, 21.0)
-    del closes[S[2]]
+    closes = walk(20.0, 21.0)
+    del closes[S[5]]
     bars(market, "HPG", closes)
     decide(market, "HPG")
     assert fill(market) == (0, 1)
 
 
 def test_a_session_missing_for_every_symbol_waits_until_it_is_stored(engine: Engine) -> None:
-    missed = path(*[20.0] * len(S))
-    del missed[S[2]]  # the sync missed S[2]: the stored dates alone would make S[6] the fifth session
-    bars(engine, "MARKET", missed)
-    bars(engine, "HPG", missed | {S[5]: 21.0, S[6]: 21.2})  # within MAX_MOVE: only the calendar check stops it
+    calendar = dict.fromkeys(S, 20.0)
+    del calendar[S[2]]  # the sync missed S[2]: the stored dates alone would make S[21] the twentieth session
+    bars(engine, "MARKET", calendar, volume=1)
+    closes = walk(20.0, 21.0, extra=1)
+    del closes[S[2]]
+    bars(engine, "HPG", closes | {S[END + 1]: 21.2})  # within MAX_MOVE: only the calendar check stops it
     decide(engine, "HPG")
     assert fill(engine) == (0, 1)
-    bars(engine, "MARKET", {S[2]: 20.0})  # stored later (a backfill)
-    bars(engine, "HPG", {S[2]: 20.0})
+    bars(engine, "MARKET", {S[2]: 20.0}, volume=1)  # stored later (a backfill)
+    bars(engine, "HPG", {S[2]: walk(20.0, 21.0)[S[2]]})
     assert fill(engine) == (1, 0)
-    assert outcomes(engine) == [("HPG", "fake/model", 0.05, True)]  # t+5 is S[5], not S[6]
+    assert outcomes(engine)[("HPG", "fake/model")][0] == pytest.approx(0.05)  # t+20 is S[20], not S[21]
 
 
 def test_a_session_stored_during_the_run_is_left_for_the_next_run(engine: Engine) -> None:
-    missed = path(*[20.0] * 6)
-    del missed[S[2]]  # missed by the sync; the newest stored session is S[5]
-    bars(engine, "MARKET", missed)
-    bars(engine, "HPG", missed)
+    calendar = dict.fromkeys(S[:END], 20.0)
+    del calendar[S[2]]  # missed by the sync; the newest stored session is S[19]
+    bars(engine, "MARKET", calendar, volume=1)
+    bars(engine, "HPG", calendar)
     decide(engine, "HPG")
     stored = []
 
     def sync_commits_a_session(day: dt.date) -> bool:  # runs between the range query and the UPDATE
         if not stored:
-            bars(engine, "MARKET", {S[6]: 20.0})  # its own connection: committed, visible to the UPDATE
-            bars(engine, "HPG", {S[6]: 21.0})
-            stored.append(S[6])
+            bars(engine, "MARKET", {S[END]: 20.0}, volume=1)  # its own connection: committed, visible to the UPDATE
+            bars(engine, "HPG", {S[END]: 21.0})
+            stored.append(S[END])
         return day.weekday() < 5
 
     with engine.begin() as connection:
-        # without the bound, S[6] would be the fifth stored date after S[0] and the calendar, built up to S[5], would
-        # count only five working days: the row would be filled from a six-session window
+        # without the bound, S[20] would be the twentieth stored date after S[0] and the calendar, built up to S[19],
+        # would count only 19 working days: the row would be filled from a 21-session window
         assert fill_outcomes(connection, sync_commits_a_session) == (0, 0)
-    assert outcomes(engine) == [("HPG", "fake/model", None, None)]
+    assert outcomes(engine) == {("HPG", "fake/model"): (None, None, None, None)}
 
 
 def test_a_holiday_is_not_a_missing_session(engine: Engine) -> None:
-    closes = path(*[20.0] * len(S))
-    del closes[S[2]]  # a day off: no bar for anyone
-    bars(engine, "MARKET", closes)
-    bars(engine, "HPG", closes | {S[6]: 21.0})
+    calendar = dict.fromkeys(S, 20.0)
+    del calendar[S[2]]  # a day off: no bar for anyone
+    bars(engine, "MARKET", calendar, volume=1)
+    closes = dict(zip([day for day in S if day != S[2]], walk(20.0, 21.0).values(), strict=False))
+    bars(engine, "HPG", closes)
     decide(engine, "HPG")
     assert fill(engine, days_off=(S[2],)) == (1, 0)
-    assert outcomes(engine) == [("HPG", "fake/model", 0.05, True)]  # S[6] is the fifth session after S[0]
+    assert outcomes(engine)[("HPG", "fake/model")][0] == pytest.approx(0.05)  # S[21] is the twentieth after S[0]
 
 
 def test_every_model_of_a_symbol_gets_the_outcome(market: Engine) -> None:
-    bars(market, "HPG", path(20.0, 20.0, 20.0, 20.0, 20.0, 21.0))
+    stock(market, "HPG", 20.0, 21.0)
     decide(market, "HPG", model="a/one")
     decide(market, "HPG", model="b/two")
     assert fill(market) == (2, 0)
-    assert outcomes(market) == [("HPG", "a/one", 0.05, True), ("HPG", "b/two", 0.05, True)]
+    assert outcomes(market)[("HPG", "a/one")] == outcomes(market)[("HPG", "b/two")]
 
 
 def test_a_second_run_changes_nothing(market: Engine) -> None:
-    bars(market, "HPG", path(20.0, 20.0, 20.0, 20.0, 20.0, 21.0))
-    bars(market, "FPT", path(50.0, 40.0, 40.0, 40.0, 40.0, 40.0))  # left empty for good
+    stock(market, "HPG", 20.0, 21.0)
+    bars(market, "FPT", walk(50.0, 40.0) | {S[1]: 40.0})  # left empty for good
     decide(market, "HPG")
     decide(market, "FPT")
     assert fill(market) == (1, 1)
@@ -185,13 +265,16 @@ def test_a_second_run_changes_nothing(market: Engine) -> None:
 
 
 def test_a_row_answered_again_is_filled_again(market: Engine) -> None:
-    bars(market, "HPG", path(20.0, 20.0, 20.0, 20.0, 20.0, 21.0))
+    stock(market, "HPG", 20.0, 21.0)
     decide(market, "HPG")
     fill(market)
+    table = outcomes(market)
     with market.begin() as connection:  # what the deciders' upsert does to a symbol answered again
-        connection.execute(text("UPDATE vn_stock_decisions SET hit = NULL, return_5 = NULL"))
+        connection.execute(
+            text("UPDATE vn_stock_decisions SET hit = NULL, return_20 = NULL, percentile_20 = NULL, hit10_20 = NULL")
+        )
     assert fill(market) == (1, 0)
-    assert outcomes(market) == [("HPG", "fake/model", 0.05, True)]
+    assert outcomes(market) == table
 
 
 def test_no_decision_does_nothing(market: Engine) -> None:

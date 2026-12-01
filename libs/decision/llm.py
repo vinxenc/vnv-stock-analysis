@@ -8,7 +8,7 @@ from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from pydantic import field_validator
 
 from libs.analysis.models import Model
-from libs.decision.base import BaseDecider, Decision
+from libs.decision.base import BaseDecider, Decision, verdict
 from libs.decision.candidates import Candidate
 from libs.decision.models import Decider, Verdict
 from libs.llm import Completion, LLMProvider
@@ -89,11 +89,13 @@ class LlmDecider(BaseDecider):
                 future.result()  # raises the first failure, in the candidates' order
         return {
             candidate.symbol: Decision(
-                **completion.answer.model_dump(),
+                **completion.answer.model_dump(exclude={"decision"}),
+                decision=verdict(completion.answer.probability),  # the code decides; the model's own choice is kept
                 input={
                     "prompt_version": self.prompt_version,
                     "provider": self.provider.name,
                     "answered_by": completion.model,
+                    "model_decision": completion.answer.decision,
                     **question,
                 },
             )
