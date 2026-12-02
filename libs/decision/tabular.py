@@ -1,6 +1,6 @@
 """The tabular deciders of Phase 2 step 5b (experiments, user 2026-11-29): logistic regression, LightGBM and TabICL on
-the panel's 35 inputs, label `top20_20`. Every configuration is fixed in docs/plans/phase-2-llm-decision.md, step 5b,
-and named by `model_name`.
+the panel's 44 inputs (the 35 of Phase 3 and, since Phase 6 step 3, the 9 of `panel.SETUP`), label `top20_20`. Every
+configuration is fixed in docs/plans/phase-2-llm-decision.md, step 5b, and named by `model_name`.
 
 Each run rebuilds the panel from the stored prices **up to the session only**, so a late run never sees a bar after
 `t`: the training rows are the panel rows whose label is known from those bars (their twentieth session is on or before
@@ -25,7 +25,7 @@ from libs.indicators import TalibIndicators
 from libs.logger import Logger, LogxideLogger
 
 LABEL = "top20_20"
-FEATURES = [*panel.INPUTS.values(), *panel.EXTRA]  # the 35 inputs
+FEATURES = [*panel.INPUTS.values(), *panel.EXTRA, *panel.SETUP]  # the 44 inputs
 C_GRID = (0.001, 0.01, 0.1, 1.0, 10.0)  # Phase 3's grid and inner folds
 INNER_MONTHS = 3
 LGB_PARAMS = {
@@ -236,7 +236,7 @@ class TabularDecider(BaseDecider):
 
 
 MODELS: dict[str, tuple[str, FitPredict]] = {
-    "logistic": ("sklearn/logistic-top20_20-35", logistic),
-    "lightgbm": ("lightgbm/top20_20-35", lightgbm),
-    "tabicl": ("tabicl/v2-90-sessions-top20_20", tabicl),
+    "logistic": ("sklearn/logistic-top20_20-44", logistic),
+    "lightgbm": ("lightgbm/top20_20-44", lightgbm),
+    "tabicl": ("tabicl/v2-90-sessions-top20_20-44", tabicl),
 }

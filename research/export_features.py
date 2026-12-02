@@ -23,7 +23,7 @@ from libs.indicators import TalibIndicators
 from libs.logger import LogxideLogger
 from scripts.vn_holiday import off_reason
 
-COLUMNS = ["date", "symbol", "turnover", *panel.INPUTS.values(), *panel.EXTRA, "score", *panel.LABELS]
+COLUMNS = ["date", "symbol", "turnover", *panel.INPUTS.values(), *panel.EXTRA, *panel.SETUP, "score", *panel.LABELS]
 # Sessions whose differences are explained by a stored bar that changed after the live run (Phase 3 step 1, production
 # run of 2026-11-27): DNSE serves the eve of an ex-date already adjusted after midnight and the sync re-stores it.
 # ponytail: one entry per such eve until the price pipeline stops re-storing them; then this list is only history.

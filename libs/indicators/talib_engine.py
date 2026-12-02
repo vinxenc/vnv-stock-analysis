@@ -35,6 +35,10 @@ class TalibIndicators(Indicators):
             histogram[first:] = ppo[first:] - talib.EMA(ppo[first:], signal)
         return _clean(histogram)
 
+    def macd(self, values: Values, fast: int = 12, slow: int = 26, signal: int = 9) -> tuple[Series, Series, Series]:
+        line, signal_line, histogram = talib.MACD(_array(values), fast, slow, signal)
+        return _clean(line), _clean(signal_line), _clean(histogram)
+
     def bullish_patterns(self, opens: Values, highs: Values, lows: Values, closes: Values) -> Flags:
         """TA-Lib answers 100 / 80 for bullish, -100 / -80 for bearish, 0 for none: keep the positive ones."""
         candles = (_array(opens), _array(highs), _array(lows), _array(closes))

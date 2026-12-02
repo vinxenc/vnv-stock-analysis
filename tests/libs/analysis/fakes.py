@@ -31,6 +31,9 @@ class StubIndicators(Indicators):
     def stddev(self, values: Values, window: int) -> Series:
         return self._constant(values)
 
+    def macd(self, values: Values, fast: int = 12, slow: int = 26, signal: int = 9) -> tuple[Series, Series, Series]:
+        return self._constant(values), self._constant(values), self._constant(values)
+
     def ppo_histogram(self, values: Values, fast: int = 12, slow: int = 26, signal: int = 9) -> Series:
         return self._constant(values)
 

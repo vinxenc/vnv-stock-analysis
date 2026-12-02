@@ -9,32 +9,79 @@ from pydantic import field_validator
 
 from libs.analysis.models import Model
 from libs.decision.base import BUY_THRESHOLD, BaseDecider, Decision, verdict
-from libs.decision.candidates import Candidate
+from libs.decision.candidates import (
+    BARS,
+    CROSS_SESSIONS,
+    MIN_SCORES,
+    SCORE_SESSIONS,
+    TREND_SLOPE,
+    VOLUME_WEEKS,
+    Candidate,
+)
 from libs.decision.models import Decider, Verdict
+from libs.decision.outcome import BIG_MOVE, HORIZON, TOP_SHARE
 from libs.llm import Completion, LLMProvider
 from libs.logger import Logger, LogxideLogger
 
-PROMPT_VERSION = 3  # stored with every answer: bump it whenever SYSTEM or the user message changes (2: #12's raw;
-# 3: the code buys at BUY_THRESHOLD, the reason explains the probability)
+PROMPT_VERSION = 4  # stored with every answer: bump it whenever SYSTEM or the user message changes (2: #12's raw;
+# 3: the code buys at BUY_THRESHOLD, the reason explains the probability; 4: Phase 6, `top20_20`, weekly bars, entry
+# setup, score history)
 WORKERS = 8  # calls in flight at once: a day with many candidates must stay far from the job's timeout
 
-SYSTEM = f"""\
-You judge one stock listed in Vietnam (HOSE) for a short-term screen. The user message is one JSON object: the session \
-date (`session`) and one `candidate` with its screening score (0 to 100), its theme scores, its technical indicators \
-with their raw values, its flags and its last daily bars up to the session (adjusted prices, thousand VND).
+# What both API deciders are told about the question and the new fields (Phase 6 step 3), so their probabilities mean
+# the same thing. The numbers come from the code that computes them.
+QUESTION = f"""\
+Question: bought at the open of the market session after `session` and sold at the close {HORIZON} market sessions \
+after `session`, will this stock's return be in the top {TOP_SHARE:.0%} of the session's liquid universe (every \
+symbol the screen kept on `session`), or at least +{BIG_MOVE:.0%}? About one stock in five meets it, in a rising \
+market as in a falling one."""
 
-Question: will the close 5 market sessions after `session` be at least 3% above the close of `session`?
+FIELDS = f"""\
+- `bars`: the last {BARS} daily bars; `weekly_bars`: the last whole weeks (Monday to Friday, the market's sessions of \
+each), each dated by its last session.
+- `setup`: the entry setup's values. `macd_minus_signal`: the daily MACD (12, 26, 9) minus its signal line, as a \
+fraction of the close. `sessions_since_macd_cross`: sessions since the daily MACD last crossed above its signal (0 = \
+on `session`), null when it did not in the bars. `w_macd`, `w_macd_hist`: the weekly MACD line and histogram, as a \
+fraction of the last weekly close; `w_macd_hist_change`: the histogram minus the week before's, same unit. `w_rsi14`: \
+the weekly RSI 14. `w_close_location`: where the last week closed in its range (0 = its low, 1 = its high). \
+`w_volume_ratio`: the last week's volume over the average of the {VOLUME_WEEKS} weeks before.
+- `entry_setup`: true when the daily MACD crossed above its signal recently (`sessions_since_macd_cross` at most \
+{CROSS_SESSIONS}) and is still above it, while the weekly MACD line is below 0 and its histogram is at most 0 but \
+higher than the week before (a low weekly MACD turning up): an early entry, with room for a stop. Null when a MACD \
+value it needs is not known yet (a short history).
+- `scores`: the screening score on each of the last {SCORE_SESSIONS} sessions, oldest first, the last on `session` \
+(the `score` above); the older ones are recomputed on today's adjusted prices; null where the symbol was outside that \
+session's universe. `score_trend`: `change_5` (the score on `session` minus \
+the score 5 sessions before), `change_20` (minus the first of the {SCORE_SESSIONS}), `slope_20` (the slope of a \
+straight line through the known scores, points per session) and `trend`: `rising` from a slope of {TREND_SLOPE}, \
+`falling` from -{TREND_SLOPE}, otherwise `flat`; null with fewer than {MIN_SCORES} known scores."""
+
+PREFER = """\
+Other things equal, prefer a symbol whose `entry_setup` is true, and a symbol whose score keeps rising: both make it \
+more promising. Neither is required."""
+
+SYSTEM = f"""\
+You judge one stock listed in Vietnam (HOSE) for a {HORIZON}-session screen. The user message is one JSON object: the \
+session date (`session`) and one `candidate` with its screening score (0 to 100), its theme scores, its technical \
+indicators with their raw values, its flags, its daily and weekly bars up to the session (adjusted prices, thousand \
+VND), its entry setup and its recent scores.
+
+{QUESTION}
+
+{FIELDS}
+
+{PREFER}
 
 Answer with:
-- probability: your probability, from 0 to 1, that the answer is yes. Most stocks do not gain 3% in 5 sessions: give \
-the number you believe, not a confident one.
+- probability: your probability, from 0 to 1, that the answer is yes. Give the number you believe, not a confident \
+one.
 - decision: "buy" if you judge the symbol worth buying for that target, otherwise "skip". It is kept for reference \
 only: the symbol is bought when your probability is at least {BUY_THRESHOLD}, whatever this field says.
 - reason: two or three sentences in Vietnamese naming the data points behind your probability (not behind the \
 decision field), so they still hold when the probability alone makes it a buy.
 
 Judge only from the data given. Do not use or invent news, financials, events or other symbols. An indicator whose \
-status is `unavailable` has no value: say so if it matters, never guess it."""
+status is `unavailable` has no value, nor has a null: say so if it matters, never guess it."""
 
 logger = LogxideLogger("llm_decider")
 

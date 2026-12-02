@@ -1,6 +1,7 @@
 """The forecast deciders of Phase 2 step 5b (experiments, user 2026-11-29): Chronos-2, TiRex-2 and Kronos-base forecast
-each candidate's next 5 closes from its bars up to the session, and the probability of buy is the forecast's
-probability that the fifth close is at least 3% above the session's close (`TARGET`). The configurations are fixed in
+each candidate's next 20 closes from its bars up to the session, and the probability of buy is the forecast's
+probability that the twentieth close is at least 10% above the session's close (`hit10_20`, Phase 6 step 3: they
+forecast one symbol's path, so they cannot see the session's percentile of `top20_20`). The configurations are fixed in
 docs/plans/phase-2-llm-decision.md, step 5b, and named by `model_name`.
 
 The bars are those of the run's history (`out/vn_stock_history/<SYMBOL>.json`, what `vn_stock_get_history` wrote),
@@ -17,12 +18,10 @@ import numpy as np
 from libs.decision.base import BaseDecider, Decision, verdict
 from libs.decision.candidates import Bar, Candidate, read_bars
 from libs.decision.models import Decider
+from libs.decision.outcome import HORIZON, TARGET_FORECAST
 from libs.logger import Logger, LogxideLogger
 
-# The 5-session question these deciders still answer: Phase 6 step 3 moves them to 20 steps and +10% (`hit10_20`)
-# under new `model_name`s, since their rows carry no prompt version.
-HORIZON = 5
-TARGET = 0.03
+TARGET = float(TARGET_FORECAST)  # P(close(t + HORIZON) >= close(t) * (1 + TARGET)): `hit10_20`
 BARS = 260  # the history's window (`HISTORY_SESSIONS`): Kronos's max context is 512
 THREADS = 2
 KRONOS_PATHS = 20  # sampled paths: P moves in steps of 1 / 20
@@ -39,8 +38,8 @@ REVISIONS = {
 }
 
 Series = list[list[Bar]]
-# bars of each candidate -> its P(close(t+5) >= close(t) * (1 + TARGET)) and the step-5 forecast it came from, stored in
-# `input` so the forecast itself can be scored later (MAE against the random walk, Phase 4)
+# bars of each candidate -> its P(close(t+20) >= close(t) * (1 + TARGET)) and the step-20 forecast it came from, stored
+# in `input` so the forecast itself can be scored later (MAE against the random walk, Phase 4)
 Forecast = Callable[[Series], list[tuple[float, dict]]]
 logger = LogxideLogger("forecast_decider")
 
@@ -52,10 +51,10 @@ def above(levels: list[float] | tuple[float, ...], values: np.ndarray, threshold
 
 
 def from_quantiles(levels: list[float] | tuple[float, ...], values: np.ndarray, bars: list[Bar]) -> tuple[float, dict]:
-    """The probability of buy and the step-5 quantiles it was read from (level -> close)."""
+    """The probability of buy and the step-20 quantiles it was read from (level -> close)."""
     values = np.sort(np.asarray(values, dtype=float))
     quantiles = {f"{level:g}": round(float(value), 6) for level, value in zip(levels, values, strict=True)}
-    return above(levels, values, threshold(bars)), {"quantiles_5": quantiles}
+    return above(levels, values, threshold(bars)), {"quantiles_20": quantiles}
 
 
 def threshold(bars: list[Bar]) -> float:
@@ -115,8 +114,8 @@ def tirex(series: Series) -> list[tuple[float, dict]]:  # pragma: no cover (torc
 
 
 def kronos(series: Series) -> list[tuple[float, dict]]:  # pragma: no cover (torch: the live test)
-    """The share of KRONOS_PATHS sampled paths whose fifth close reaches the threshold. Kronos averages the samples of
-    one call, so each path is its own call with `sample_count=1`."""
+    """The share of KRONOS_PATHS sampled paths whose twentieth close reaches the threshold. Kronos averages the samples
+    of one call, so each path is its own call with `sample_count=1`."""
     import pandas as pd
 
     from libs.vendor.kronos import Kronos, KronosPredictor, KronosTokenizer
@@ -140,7 +139,7 @@ def kronos(series: Series) -> list[tuple[float, dict]]:  # pragma: no cover (tor
         dates = pd.Series(pd.to_datetime(frame["date"]))
         past.append(dates)
         future.append(pd.Series(pd.bdate_range(dates.iloc[-1] + pd.offsets.BDay(), periods=HORIZON)))
-    closes: list[list[float]] = [[] for _ in series]  # each path's fifth close
+    closes: list[list[float]] = [[] for _ in series]  # each path's last close
     by_length: dict[int, list[int]] = {}  # `predict_batch` needs one history length per batch
     for index, bars in enumerate(series):
         by_length.setdefault(len(bars), []).append(index)
@@ -152,7 +151,7 @@ def kronos(series: Series) -> list[tuple[float, dict]]:  # pragma: no cover (tor
                 closes[i].append(float(path["close"].iloc[-1]))
     return [
         # compared unrounded: only the stored copy is rounded
-        (float(np.mean(np.array(paths) >= threshold(bars))), {"paths_5": [round(close, 6) for close in paths]})
+        (float(np.mean(np.array(paths) >= threshold(bars))), {"paths_20": [round(close, 6) for close in paths]})
         for paths, bars in zip(closes, series, strict=True)
     ]
 
@@ -187,8 +186,10 @@ class ForecastDecider(BaseDecider):
         }
 
 
+# The `model_name`s of the 20-session question (Phase 6 step 3): the rows carry no prompt version, so the name tells
+# them from the 5-session rows stored under the bare model ids.
 MODELS: dict[str, tuple[str, Forecast]] = {
-    "chronos": ("amazon/chronos-2", chronos),
-    "tirex": ("NX-AI/TiRex-2", tirex),
-    "kronos": ("NeoQuasar/Kronos-base", kronos),
+    "chronos": ("amazon/chronos-2-hit10_20", chronos),
+    "tirex": ("NX-AI/TiRex-2-hit10_20", tirex),
+    "kronos": ("NeoQuasar/Kronos-base-hit10_20", kronos),
 }

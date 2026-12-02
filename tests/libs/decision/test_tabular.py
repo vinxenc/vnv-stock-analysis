@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from libs.decision import tabular
+from libs.decision import panel, tabular
 from libs.decision.models import Decider, Verdict
 from libs.decision.outcome import HORIZON
 from libs.decision.tabular import FEATURES, LABEL, TabularDecider
@@ -48,6 +48,17 @@ class Recorder:
     def __call__(self, train: list[dict], query: list[dict], universe: list[dict]) -> list[float]:
         self.calls.append((train, query, universe))
         return [0.7] * len(query)
+
+
+def test_the_44_inputs_and_their_model_names() -> None:
+    """Phase 6 step 3: the 35 of Phase 3 and the 9 of the entry setup; new inputs, new `model_name`s."""
+    assert len(FEATURES) == len(set(FEATURES)) == 44
+    assert FEATURES[-9:] == list(panel.SETUP)
+    assert [name for name, _ in tabular.MODELS.values()] == [
+        "sklearn/logistic-top20_20-44",
+        "lightgbm/top20_20-44",
+        "tabicl/v2-90-sessions-top20_20-44",
+    ]
 
 
 def test_the_training_rows_end_horizon_sessions_before_the_session(tmp_path: Path) -> None:

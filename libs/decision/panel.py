@@ -5,7 +5,8 @@ previous stored session's symbols with a bar on t): the screen's universe (`MIN_
 rows, a traded bar on t), then the scoring of `libs/analysis` on each symbol's last `HISTORY_SESSIONS` bars up to t,
 the same window `vn_stock_get_history` gives the live run (RSI and PPO are recursive, so a longer window would change
 them).
-One row per (date, symbol): the 21 raw inputs, step 4's 14 inputs from the bars (`EXTRA`), the 0-100 `score` and the
+One row per (date, symbol): the 21 raw inputs, step 4's 14 inputs from the bars (`EXTRA`), Phase 6's entry setup
+(`SETUP`: 8 values and the `entry_setup` flag as 0 or 1, `libs/decision/candidates.py`), the 0-100 `score` and the
 forward labels of `libs/decision/outcome.py`.
 Main dependencies only (CI's test job installs only `dev`): plain dicts, no pandas.
 """
@@ -26,6 +27,7 @@ from libs.analysis.models import IndicatorResult
 from libs.analysis.report import symbol_result
 from libs.constants import HISTORY_SESSIONS, MIN_COVERAGE, MIN_TURNOVER, TURNOVER_SESSIONS
 from libs.db.models import Price, Ranking
+from libs.decision import candidates
 from libs.decision.outcome import MAX_MOVE, outcome, rank
 from libs.indicators import Indicators
 
@@ -48,7 +50,9 @@ EXTRA = (
     "drawdown_60",
     "volume_change_1",
 )
+SETUP = (*candidates.SETUP, "entry_setup")  # Phase 6 step 2, apart from EXTRA: `research/` pins the 14
 EXTRA_SESSIONS, DRAWDOWN_SESSIONS = 20, 60
+SCORE_MARGIN = 10  # `score_history`: stored sessions read beyond the 20, to make up for the ones `screen` refuses
 UP_LIMIT = (1 + CEILING) * (1 - CEILING_TOLERANCE) - 1  # a ceiling close, as `gates.flags` tells one
 DOWN_LIMIT = (1 - CEILING) * (1 + CEILING_TOLERANCE) - 1
 LABELS = ("fwd_return_20", "excess_return_20", "beat_median", "top20_20")  # `outcome.rank`: return_20 and hit
@@ -142,6 +146,15 @@ def extra_inputs(bars: list[Price]) -> dict[str, float | None]:
     return out
 
 
+def setup_row(
+    bars: list[Price], engine: Indicators, is_working_day: Callable[[dt.date], bool]
+) -> dict[str, float | None]:
+    """The SETUP columns on the window up to t, as the candidates get them; `entry_setup` 0 or 1, None when unknown."""
+    values = candidates.setup_inputs(bars, engine, is_working_day)
+    flag = candidates.entry_setup(values)
+    return {**values, "entry_setup": None if flag is None else int(flag)}
+
+
 def build_panel(
     prices: Prices, start: dt.date, end: dt.date, is_working_day: Callable[[dt.date], bool], indicators: Indicators
 ) -> list[dict]:
@@ -165,13 +178,15 @@ def build_panel(
         labels = rank({symbol: known for symbol, known in outcomes.items() if known is not None})
         for symbol, (raws, _, turnover, score) in universe.items():
             labelled = labels.get(symbol)
+            window = _window(prices[symbol], dates[symbol], t)
             rows.append(
                 {
                     "date": t,
                     "symbol": symbol,
                     "turnover": turnover,
                     **{name: _input(raws[id_], name) for id_, name in INPUTS.items()},
-                    **extra_inputs(_window(prices[symbol], dates[symbol], t)),
+                    **extra_inputs(window),
+                    **setup_row(window, indicators, is_working_day),
                     "score": score,
                     "fwd_return_20": None if labelled is None else labelled.return_20,
                     "top20_20": None if labelled is None else int(labelled.hit),
@@ -185,6 +200,26 @@ def build_panel(
             row["beat_median"] = None if forward is None else int(forward > middle)
         panel.extend(rows)
     return panel
+
+
+def score_history(
+    prices: Prices, t: dt.date, is_working_day: Callable[[dt.date], bool], indicators: Indicators
+) -> dict[str, list[float | None]]:
+    """Each symbol's score on the last `candidates.SCORE_SESSIONS` sessions up to t, oldest first, the last on t, as
+    the panel replays it (`vn_stock_rankings` keeps a score only for the scored symbols and only since 2026-11-11).
+    The sessions before t are those `screen` would accept among the last SCORE_SESSIONS + SCORE_MARGIN stored ones,
+    so a refused one (a partial sync) takes no slot; None where the symbol was outside that session's universe or
+    unscored, and in the leading slots when too few sessions are accepted. Only the bars up to t are read."""
+    prices = {symbol: [row for row in rows if row.date <= t] for symbol, rows in prices.items()}
+    stored = sorted({row.date for rows in prices.values() for row in rows})
+    if not stored:
+        return {}
+    rows = build_panel(prices, stored[-(candidates.SCORE_SESSIONS + SCORE_MARGIN) :][0], t, is_working_day, indicators)
+    accepted = sorted({row["date"] for row in rows if row["date"] < t})[-(candidates.SCORE_SESSIONS - 1) :]
+    sessions = [None] * (candidates.SCORE_SESSIONS - 1 - len(accepted)) + [*accepted, t]
+    scores = {(row["date"], row["symbol"]): row["score"] for row in rows}
+    symbols = {symbol for _, symbol in scores}
+    return {symbol: [None if day is None else scores.get((day, symbol)) for day in sessions] for symbol in symbols}
 
 
 def _expected(stored: dict, replayed: dict) -> dict:
