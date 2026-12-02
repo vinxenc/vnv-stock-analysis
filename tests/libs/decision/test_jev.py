@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from libs.decision.jev import MODEL, QUESTION_VERSION, QUESTIONS, JevDecider
+from libs.decision.llm import FIELDS, QUESTION
 from libs.decision.models import Decider, Verdict
 from libs.llm import LLMError
 from tests.libs.decision.fakes import DAY
@@ -93,3 +94,12 @@ def test_an_unusable_answer_fails_without_quoting_it(tmp_path: Path, answer: obj
 def test_no_answers_at_all_fails(tmp_path: Path) -> None:
     with pytest.raises(LLMError, match="no usable answer"):
         JevDecider(FakeOpenRouter({"model": MODEL})).decide_all(DAY, candidates(tmp_path, "HPG"))
+
+
+def test_the_question_is_the_llms() -> None:
+    """The same event and fields as the LLM's prompt, so both probabilities of buy mean the same thing."""
+    assert QUESTION_VERSION == 2
+    instructions = QUESTIONS["target"]["instructions"]
+    assert QUESTION in instructions and FIELDS in instructions
+    buy = QUESTIONS["target"]["criteria"]["buy"]
+    assert "top 20%" in buy and "20 sessions" in buy

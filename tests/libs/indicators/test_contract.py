@@ -41,11 +41,26 @@ def test_ppo_histogram_of_a_series_shorter_than_the_slow_window_has_no_value(eng
     assert engine.ppo_histogram([100.0] * 10) == [None] * 10
 
 
+def test_macd_of_a_flat_series_is_zero_after_the_warm_up(engine: Indicators) -> None:
+    line, signal, histogram = engine.macd([100.0] * 40)
+    assert line[:25] == [None] * 25 and signal[:33] == [None] * 33 and histogram[:33] == [None] * 33
+    assert line[33:] == signal[33:] == histogram[33:] == [0.0] * 7
+
+
+def test_macd_after_a_jump_is_absolute_and_above_its_signal(engine: Indicators) -> None:
+    line, signal, histogram = engine.macd([100.0] * 50 + [110.0])
+    assert line[-1] is not None and signal[-1] is not None and histogram[-1] is not None
+    assert line[-1] > 0.5  # thousand VND, not a fraction: EMA 12 - EMA 26 after a 10-point jump
+    assert histogram[-1] == pytest.approx(line[-1] - signal[-1])
+    assert histogram[-1] > 0
+
+
 def test_one_output_per_input_row(engine: Indicators) -> None:
     values = [float(i) for i in range(1, 61)]
     for series in (engine.sma(values, 5), engine.rsi(values), engine.stddev(values, 5)):
         assert len(series) == len(values)
     assert len(engine.ppo_histogram(values)) == len(values)
+    assert [len(series) for series in engine.macd(values)] == [len(values)] * 3
 
 
 # Candle patterns: a fall, then the pattern on the last row. Only the two patterns that need no gap are pinned here;

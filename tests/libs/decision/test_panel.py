@@ -149,6 +149,37 @@ def test_a_row_equals_the_live_run(engine: Engine) -> None:
                 assert row[name] == pytest.approx(indicator.raw[name]), name
 
 
+def test_a_row_has_the_entry_setup_of_its_window(engine: Engine) -> None:
+    """The panel's setup is `candidates.setup_inputs` on the same last HISTORY_SESSIONS rows the candidates get."""
+    days = seed(engine, "AAA", 300)
+    t = days[-1]
+    row = at(build(engine), t)["AAA"]
+    window = panel.load_prices(engine)["AAA"][-HISTORY_SESSIONS:]
+    assert {name: row[name] for name in panel.SETUP} == panel.setup_row(window, ENGINE)
+    assert row["w_macd"] is not None and row["entry_setup"] in (0, 1)
+
+
+def test_score_history_is_the_panels_score_of_the_last_sessions(engine: Engine) -> None:
+    """Oldest first, the last on t; None before a symbol enters the universe; nothing after t is read."""
+    days = seed(engine, "AAA", 100)
+    seed(engine, "BBB", 100, phase=1.0)
+    with engine.begin() as connection:  # BBB too illiquid until 5 sessions before t: outside the universe
+        connection.execute(
+            text("UPDATE vn_stock_prices SET volume = 10 WHERE symbol = 'BBB' AND date < :d"), {"d": days[75]}
+        )
+    t = days[89]
+    rows = build(engine, end=t)
+    history = panel.score_history(panel.load_prices(engine), t, every_day, ENGINE)
+    assert sorted(history) == ["AAA", "BBB"]
+    assert history["AAA"] == [at(rows, day)["AAA"]["score"] for day in days[70:90]]
+    assert history["AAA"][-1] is not None
+    assert history["BBB"][:5] == [None] * 5 and history["BBB"][-1] is not None
+
+
+def test_score_history_of_nothing_stored() -> None:
+    assert panel.score_history({}, dt.date(2026, 11, 10), every_day, ENGINE) == {}
+
+
 def test_no_bar_after_t_changes_the_inputs(engine: Engine) -> None:
     days = seed(engine, "AAA", 120)
     t = days[90]  # t+20 is stored

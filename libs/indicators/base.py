@@ -36,6 +36,11 @@ class Indicators(ABC):
         """
 
     @abstractmethod
+    def macd(self, values: Values, fast: int = 12, slow: int = 26, signal: int = 9) -> tuple[Series, Series, Series]:
+        """The MACD line (EMA fast - EMA slow, in the unit of `values`), its signal (EMA of the line) and the histogram
+        (line - signal). Absolute, unlike `ppo_histogram`: compare its sign, or divide it by the price."""
+
+    @abstractmethod
     def bullish_patterns(self, opens: Values, highs: Values, lows: Values, closes: Values) -> Flags:
         """Keys engulfing, hammer, morning_star, piercing: one flag per row, true where the bullish pattern completes.
 

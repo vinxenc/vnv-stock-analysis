@@ -125,3 +125,14 @@ def test_a_failure_cancels_the_calls_not_started(tmp_path: Path) -> None:
 
 def test_the_model_is_the_model_name(tmp_path: Path) -> None:
     assert LlmDecider(FakeProvider(), "openai/gpt-x").model_name == "openai/gpt-x"
+
+
+def test_the_prompt_asks_the_20_session_question_and_explains_every_new_field(tmp_path: Path) -> None:
+    """Phase 6 step 3: `top20_20` from the open of t+1, and every field the candidate carries beyond Phase 2's."""
+    assert PROMPT_VERSION == 4
+    assert "open of the market session after `session`" in SYSTEM and "close 20 market sessions" in SYSTEM
+    assert "top 20%" in SYSTEM and "+20%" in SYSTEM and "3%" not in SYSTEM
+    candidate = candidates(tmp_path, "HPG")[0].model_dump(mode="json")
+    for field in ("weekly_bars", "entry_setup", "scores", *candidate["setup"], *candidate["score_trend"]):
+        assert f"`{field}`" in SYSTEM, field
+    assert "prefer a symbol whose `entry_setup` is true, and a symbol whose score keeps rising" in SYSTEM

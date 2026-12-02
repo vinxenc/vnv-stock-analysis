@@ -3,8 +3,27 @@ from pathlib import Path
 
 import pytest
 
-from libs.decision.candidates import BARS, MIN_SCORE, DecisionInput, build_input, read_input, write_input
+from libs.decision import panel
+from libs.decision.candidates import (
+    BARS,
+    MIN_SCORE,
+    SETUP,
+    WEEKS,
+    Bar,
+    DecisionInput,
+    build_input,
+    entry_setup,
+    read_input,
+    score_trend,
+    setup_inputs,
+    weekly_bars,
+    write_input,
+)
+from libs.indicators import Series, TalibIndicators, Values
+from tests.libs.analysis.fakes import make_rows
 from tests.libs.decision.fakes import DAY, report, result, write_history
+
+MONDAY = dt.date(2026, 11, 2)
 
 
 def symbols(data: DecisionInput) -> list[str]:
@@ -62,3 +81,149 @@ def test_the_file_round_trips(tmp_path: Path) -> None:
     path = tmp_path / "out" / "input.json"
     write_input(data, path)
     assert read_input(path) == data
+
+
+def weekdays(first: dt.date, last: dt.date) -> list[Bar]:
+    """A bar on every weekday from `first` to `last`, close = the day of the month, volume 100."""
+    days = [first + dt.timedelta(days=n) for n in range((last - first).days + 1)]
+    return [
+        Bar(date=d, open=d.day - 0.5, high=d.day + 1, low=d.day - 1, close=d.day, volume=100)
+        for d in days
+        if d.weekday() < 5
+    ]
+
+
+def test_weekly_bars_leave_out_the_week_of_the_session_until_its_friday() -> None:
+    """Two full weeks, then a Wednesday: the third week is not completed yet. On its Friday it is."""
+    wednesday = weekly_bars(weekdays(MONDAY, MONDAY + dt.timedelta(days=16)))
+    assert [week.date for week in wednesday] == [dt.date(2026, 11, 6), dt.date(2026, 11, 13)]
+    friday = weekly_bars(weekdays(MONDAY, MONDAY + dt.timedelta(days=18)))
+    assert [week.date for week in friday] == [dt.date(2026, 11, 6), dt.date(2026, 11, 13), dt.date(2026, 11, 20)]
+    week = {"date": dt.date(2026, 11, 13), "open": 8.5, "high": 14, "low": 8, "close": 13, "volume": 500}
+    assert friday[1].model_dump() == week
+
+
+def test_weekly_bars_of_nothing() -> None:
+    assert weekly_bars([]) == []
+
+
+class Macd(TalibIndicators):
+    """TA-Lib, except a MACD line and signal the test chooses: `daily` for the daily series, `weekly` for the weekly."""
+
+    def __init__(self, daily: tuple[Series, Series], weekly: tuple[Series, Series]) -> None:
+        self.daily, self.weekly = daily, weekly
+
+    def macd(self, values: Values, fast: int = 12, slow: int = 26, signal: int = 9) -> tuple[Series, Series, Series]:
+        line, signal_line = self.daily if len(values) > 100 else self.weekly
+        line, signal_line = line[-len(values) :], signal_line[-len(values) :]
+        histogram = [None if a is None or b is None else a - b for a, b in zip(line, signal_line, strict=True)]
+        return line, signal_line, histogram
+
+
+def test_setup_inputs_read_the_last_cross_and_the_weekly_macd() -> None:
+    """Daily: below the signal, then above it from the session before t; weekly: the histogram -0.5 then -0.2."""
+    daily = weekdays(dt.date(2025, 12, 1), dt.date(2026, 11, 20))  # 255 weekdays, the last a Friday; close = day
+    n = len(daily)
+    gaps = [None] * 33 + [-1.0] * (n - 35) + [0.2, 0.3]
+    weeks = len(weekly_bars(daily))
+    w_line = [-2.0] * weeks
+    w_hist = [None] * 33 + [-0.5] * (weeks - 34) + [-0.2]
+    engine = Macd(
+        ([0.0] * n, [None if g is None else -g for g in gaps]),
+        (w_line, [None if h is None else -2.0 - h for h in w_hist]),
+    )
+    values = setup_inputs(daily, engine)
+    assert set(values) == set(SETUP)
+    assert values["macd_minus_signal"] == pytest.approx(0.3 / 20)  # the close of 2026-11-20 is 20
+    assert values["sessions_since_macd_cross"] == 1
+    assert values["w_macd"] == pytest.approx(-2.0 / 20)
+    assert values["w_macd_hist"] == pytest.approx(-0.2 / 20)
+    assert values["w_macd_hist_change"] == pytest.approx(0.3 / 20)
+    assert values["w_close_location"] == pytest.approx((20 - 15) / (21 - 15))  # the week of 16 to 20 November
+    assert values["w_volume_ratio"] == pytest.approx(1.0)
+    assert values["w_rsi14"] is not None
+    assert entry_setup(values)
+
+
+def test_setup_inputs_of_a_short_window_are_empty_where_a_window_is_not_full() -> None:
+    values = setup_inputs(weekdays(MONDAY, MONDAY + dt.timedelta(days=30)), TalibIndicators())
+    assert values == dict.fromkeys(SETUP) | {"w_close_location": values["w_close_location"]}
+    assert setup_inputs([], TalibIndicators()) == dict.fromkeys(SETUP)
+
+
+SETUP_MET = {
+    "macd_minus_signal": 0.01,
+    "sessions_since_macd_cross": 0,
+    "w_macd": -0.02,
+    "w_macd_hist": 0.0,
+    "w_macd_hist_change": 0.001,
+    "w_rsi14": 40.0,
+    "w_close_location": 0.5,
+    "w_volume_ratio": 1.0,
+}
+
+
+def test_the_entry_setup_at_its_bounds() -> None:
+    """A cross 2 sessions before t still counts, a weekly histogram of exactly 0 too."""
+    assert entry_setup(SETUP_MET)
+    assert entry_setup(SETUP_MET | {"sessions_since_macd_cross": 2})
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"sessions_since_macd_cross": 3},  # crossed too long ago
+        {"sessions_since_macd_cross": None},
+        {"macd_minus_signal": 0.0},  # back under its signal
+        {"macd_minus_signal": None},
+        {"w_macd": 0.0},  # the weekly MACD is not low
+        {"w_macd": None},
+        {"w_macd_hist": 0.001},  # the weekly histogram already positive
+        {"w_macd_hist": None},
+        {"w_macd_hist_change": 0.0},  # not turning up
+        {"w_macd_hist_change": None},
+    ],
+)
+def test_the_entry_setup_fails_on_any_missing_leg(change: dict) -> None:
+    assert not entry_setup(SETUP_MET | change)
+
+
+def test_the_setup_of_a_candidate_equals_the_panels() -> None:
+    """The same rows as stored prices (the panel) and as history bars (the candidates) give the same values."""
+    rows = make_rows("HPG", 260, daily_growth=1.001)
+    bars = [Bar.model_validate(row.model_dump(include=set(Bar.model_fields))) for row in rows]
+    from_panel = panel.setup_row(rows, TalibIndicators())
+    assert from_panel == {**setup_inputs(bars, TalibIndicators()), "entry_setup": int(entry_setup(from_panel))}
+    assert from_panel["w_macd"] is not None and from_panel["w_volume_ratio"] is not None
+
+
+def test_score_trend_of_a_rising_score() -> None:
+    trend = score_trend([40.0 + n for n in range(20)])
+    assert (trend.change_5, trend.change_20, trend.trend) == (5, 19, "rising")
+    assert trend.slope_20 == pytest.approx(1.0)
+
+
+def test_score_trend_of_a_falling_and_a_flat_score() -> None:
+    assert score_trend([60.0 - n for n in range(20)]).trend == "falling"
+    flat = score_trend([None] * 8 + [50.0, 51.0] * 6)  # 12 known: enough for a slope
+    assert flat.trend == "flat" and flat.change_20 is None and flat.change_5 == 1
+
+
+def test_score_trend_needs_enough_known_scores() -> None:
+    trend = score_trend([None] * 11 + [40.0 + n for n in range(9)])
+    assert (trend.slope_20, trend.trend) == (None, None)
+    assert trend.change_5 == 5
+
+
+def test_a_candidate_carries_its_weeks_setup_and_scores(tmp_path: Path) -> None:
+    write_history(tmp_path, "HPG", count=300)
+    write_history(tmp_path, "FPT", count=300)
+    scores = {"HPG": [40.0 + n for n in range(20)]}
+    hpg, fpt = build_input(report(result("HPG", 70), result("FPT", 60)), tmp_path, scores).symbols
+    # the last 260 rows only: one a calendar day here, so 37 completed weeks (260 sessions hold about 52)
+    assert len(hpg.weekly_bars) == 37 <= WEEKS
+    assert hpg.weekly_bars[-1].date < DAY  # DAY is a Tuesday: its week is not completed
+    assert set(hpg.setup) == set(SETUP)
+    assert hpg.entry_setup == entry_setup(hpg.setup)
+    assert (hpg.scores, hpg.score_trend.trend) == (scores["HPG"], "rising")
+    assert (fpt.scores, fpt.score_trend.trend) == ([None] * 20, None)  # no score history known

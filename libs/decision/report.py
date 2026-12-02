@@ -12,7 +12,9 @@ from pydantic import field_validator
 
 from libs.analysis.models import Model
 from libs.decision.candidates import MIN_SCORE, Candidate
+from libs.decision.llm import FIELDS
 from libs.decision.models import Verdict
+from libs.decision.outcome import HORIZON
 from libs.llm import LLMError, LLMProvider
 from libs.logger import Logger, LogxideLogger
 
@@ -20,12 +22,15 @@ WORKERS = 8  # buy-call texts written at once
 VERDICT = {Verdict.BUY: "mua", Verdict.SKIP: "bỏ"}
 FOOTER = "Chỉ để tham khảo, không phải khuyến nghị đầu tư."
 
-WRITER = """\
+WRITER = f"""\
 You write the reason part of one message in Vietnamese, for a Telegram channel, about one stock listed in Vietnam \
-(HOSE) that at least one of the screening models answered "buy" for, for a short holding period. The user message is \
-one JSON object: the session date (`session`), the `candidate` with its screening score (0 to 100), its theme scores, \
-its technical indicators with their raw values, its flags and its last daily bars up to the session (adjusted prices, \
-thousand VND), and `answers`: each model's decision, its probability of buy (0 to 1) and its reason when it gave one.
+(HOSE) that at least one of the screening models answered "buy" for, held up to {HORIZON} sessions. The user message \
+is one JSON object: the session date (`session`), the `candidate` with its screening score (0 to 100), its theme \
+scores, its technical indicators with their raw values, its flags, its daily and weekly bars up to the session \
+(adjusted prices, thousand VND), its entry setup and its recent scores, and `answers`: each model's decision, its \
+probability of buy (0 to 1) and its reason when it gave one. The candidate's fields beyond the indicators:
+
+{FIELDS}
 
 Write `text`: 3 to 6 sentences, plain text without Markdown or headings (the symbol, the score and every model's \
 answer are already printed above your text). Say why the models that answered buy favour the symbol, naming the data \
@@ -33,7 +38,7 @@ points that support it (indicators, price and volume of the last bars), then the
 with what the models that answered skip may see.
 
 Use only the data given. Do not use or invent news, financials, events, other symbols, price targets or stop levels. \
-An indicator whose status is `unavailable` has no value: never guess it."""
+An indicator whose status is `unavailable` has no value, nor has a null: never guess it."""
 
 logger = LogxideLogger("decision_report")
 
