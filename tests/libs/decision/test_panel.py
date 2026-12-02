@@ -194,6 +194,15 @@ def test_score_history_pads_the_front_when_few_sessions_are_accepted(engine: Eng
     assert history["AAA"][-1] == at(build(engine, end=t), t)["AAA"]["score"]
 
 
+@pytest.mark.parametrize("count", [1, 29, 30])
+def test_score_history_of_a_short_store_keeps_20_slots(engine: Engine, count: int) -> None:
+    """Fewer stored sessions than the 20 and the margin: the replay starts at the first one, the front is padded."""
+    days = seed(engine, "AAA", count)
+    history = panel.score_history(panel.load_prices(engine), days[-1], every_day, ENGINE)
+    assert len(history["AAA"]) == 20
+    assert history["AAA"][: 20 - min(count, 20)] == [None] * (20 - min(count, 20))
+
+
 def test_score_history_of_nothing_stored() -> None:
     assert panel.score_history({}, dt.date(2026, 11, 10), every_day, ENGINE) == {}
 

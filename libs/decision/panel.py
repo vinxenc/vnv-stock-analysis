@@ -214,7 +214,7 @@ def score_history(
     stored = sorted({row.date for rows in prices.values() for row in rows})
     if not stored:
         return {}
-    rows = build_panel(prices, stored[-(candidates.SCORE_SESSIONS + SCORE_MARGIN)], t, is_working_day, indicators)
+    rows = build_panel(prices, stored[-(candidates.SCORE_SESSIONS + SCORE_MARGIN) :][0], t, is_working_day, indicators)
     accepted = sorted({row["date"] for row in rows if row["date"] < t})[-(candidates.SCORE_SESSIONS - 1) :]
     sessions = [None] * (candidates.SCORE_SESSIONS - 1 - len(accepted)) + [*accepted, t]
     scores = {(row["date"], row["symbol"]): row["score"] for row in rows}
