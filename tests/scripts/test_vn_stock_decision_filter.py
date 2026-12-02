@@ -27,7 +27,7 @@ def test_writes_the_candidates_of_the_reports_session(tmp_path: Path, engine: En
     data = read_input(output)
     assert data.session == DAY
     assert [candidate.symbol for candidate in data.symbols] == ["HPG"]
-    assert data.symbols[0].scores == [None] * 20
+    assert data.symbols[0].scores == [None] * 19 + [71.5]  # the last is the report's score
     assert data.symbols[0].score_trend.trend is None
 
 

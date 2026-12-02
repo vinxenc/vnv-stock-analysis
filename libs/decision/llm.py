@@ -37,8 +37,8 @@ symbol the screen kept on `session`), or at least +{BIG_MOVE:.0%}? About one sto
 market as in a falling one."""
 
 FIELDS = f"""\
-- `bars`: the last {BARS} daily bars; `weekly_bars`: the last completed weeks (Monday to Friday), each dated by its \
-last session.
+- `bars`: the last {BARS} daily bars; `weekly_bars`: the last whole weeks (Monday to Friday, the market's sessions of \
+each), each dated by its last session.
 - `setup`: the entry setup's values. `macd_minus_signal`: the daily MACD (12, 26, 9) minus its signal line, as a \
 fraction of the close. `sessions_since_macd_cross`: sessions since the daily MACD last crossed above its signal (0 = \
 on `session`), null when it did not in the bars. `w_macd`, `w_macd_hist`: the weekly MACD line and histogram, as a \
@@ -47,9 +47,11 @@ the weekly RSI 14. `w_close_location`: where the last week closed in its range (
 `w_volume_ratio`: the last week's volume over the average of the {VOLUME_WEEKS} weeks before.
 - `entry_setup`: true when the daily MACD crossed above its signal recently (`sessions_since_macd_cross` at most \
 {CROSS_SESSIONS}) and is still above it, while the weekly MACD line is below 0 and its histogram is at most 0 but \
-higher than the week before (a low weekly MACD turning up): an early entry, with room for a stop.
-- `scores`: the screening score on each of the last {SCORE_SESSIONS} sessions, oldest first, the last on `session`; \
-null where the symbol was outside that session's universe. `score_trend`: `change_5` (the score on `session` minus \
+higher than the week before (a low weekly MACD turning up): an early entry, with room for a stop. Null when a MACD \
+value it needs is not known yet (a short history).
+- `scores`: the screening score on each of the last {SCORE_SESSIONS} sessions, oldest first, the last on `session` \
+(the `score` above); the older ones are recomputed on today's adjusted prices; null where the symbol was outside that \
+session's universe. `score_trend`: `change_5` (the score on `session` minus \
 the score 5 sessions before), `change_20` (minus the first of the {SCORE_SESSIONS}), `slope_20` (the slope of a \
 straight line through the known scores, points per session) and `trend`: `rising` from a slope of {TREND_SLOPE}, \
 `falling` from -{TREND_SLOPE}, otherwise `flat`; null with fewer than {MIN_SCORES} known scores."""

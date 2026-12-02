@@ -52,6 +52,7 @@ EXTRA = (
 )
 SETUP = (*candidates.SETUP, "entry_setup")  # Phase 6 step 2, apart from EXTRA: `research/` pins the 14
 EXTRA_SESSIONS, DRAWDOWN_SESSIONS = 20, 60
+SCORE_MARGIN = 10  # `score_history`: stored sessions read beyond the 20, to make up for the ones `screen` refuses
 UP_LIMIT = (1 + CEILING) * (1 - CEILING_TOLERANCE) - 1  # a ceiling close, as `gates.flags` tells one
 DOWN_LIMIT = (1 - CEILING) * (1 + CEILING_TOLERANCE) - 1
 LABELS = ("fwd_return_20", "excess_return_20", "beat_median", "top20_20")  # `outcome.rank`: return_20 and hit
@@ -145,10 +146,13 @@ def extra_inputs(bars: list[Price]) -> dict[str, float | None]:
     return out
 
 
-def setup_row(bars: list[Price], engine: Indicators) -> dict[str, float | None]:
-    """The SETUP columns on the window up to t, as the candidates get them."""
-    values = candidates.setup_inputs(bars, engine)
-    return {**values, "entry_setup": int(candidates.entry_setup(values))}
+def setup_row(
+    bars: list[Price], engine: Indicators, is_working_day: Callable[[dt.date], bool]
+) -> dict[str, float | None]:
+    """The SETUP columns on the window up to t, as the candidates get them; `entry_setup` 0 or 1, None when unknown."""
+    values = candidates.setup_inputs(bars, engine, is_working_day)
+    flag = candidates.entry_setup(values)
+    return {**values, "entry_setup": None if flag is None else int(flag)}
 
 
 def build_panel(
@@ -182,7 +186,7 @@ def build_panel(
                     "turnover": turnover,
                     **{name: _input(raws[id_], name) for id_, name in INPUTS.items()},
                     **extra_inputs(window),
-                    **setup_row(window, indicators),
+                    **setup_row(window, indicators, is_working_day),
                     "score": score,
                     "fwd_return_20": None if labelled is None else labelled.return_20,
                     "top20_20": None if labelled is None else int(labelled.hit),
@@ -201,18 +205,21 @@ def build_panel(
 def score_history(
     prices: Prices, t: dt.date, is_working_day: Callable[[dt.date], bool], indicators: Indicators
 ) -> dict[str, list[float | None]]:
-    """Each symbol's score on the last `candidates.SCORE_SESSIONS` stored sessions up to t, oldest first, as the
-    panel replays it (the live score of each session, which `vn_stock_rankings` keeps only for the scored symbols and
-    only since 2026-11-11). None where the symbol was outside that session's universe or unscored, and for every symbol
-    on a session `screen` would refuse. Only the bars up to t are read."""
+    """Each symbol's score on the last `candidates.SCORE_SESSIONS` sessions up to t, oldest first, the last on t, as
+    the panel replays it (`vn_stock_rankings` keeps a score only for the scored symbols and only since 2026-11-11).
+    The sessions before t are those `screen` would accept among the last SCORE_SESSIONS + SCORE_MARGIN stored ones,
+    so a refused one (a partial sync) takes no slot; None where the symbol was outside that session's universe or
+    unscored, and in the leading slots when too few sessions are accepted. Only the bars up to t are read."""
     prices = {symbol: [row for row in rows if row.date <= t] for symbol, rows in prices.items()}
-    sessions = sorted({row.date for rows in prices.values() for row in rows})[-candidates.SCORE_SESSIONS :]
-    if not sessions:
+    stored = sorted({row.date for rows in prices.values() for row in rows})
+    if not stored:
         return {}
-    rows = build_panel(prices, sessions[0], t, is_working_day, indicators)
+    rows = build_panel(prices, stored[-(candidates.SCORE_SESSIONS + SCORE_MARGIN)], t, is_working_day, indicators)
+    accepted = sorted({row["date"] for row in rows if row["date"] < t})[-(candidates.SCORE_SESSIONS - 1) :]
+    sessions = [None] * (candidates.SCORE_SESSIONS - 1 - len(accepted)) + [*accepted, t]
     scores = {(row["date"], row["symbol"]): row["score"] for row in rows}
     symbols = {symbol for _, symbol in scores}
-    return {symbol: [scores.get((day, symbol)) for day in sessions] for symbol in symbols}
+    return {symbol: [None if day is None else scores.get((day, symbol)) for day in sessions] for symbol in symbols}
 
 
 def _expected(stored: dict, replayed: dict) -> dict:

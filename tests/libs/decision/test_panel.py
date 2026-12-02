@@ -155,7 +155,7 @@ def test_a_row_has_the_entry_setup_of_its_window(engine: Engine) -> None:
     t = days[-1]
     row = at(build(engine), t)["AAA"]
     window = panel.load_prices(engine)["AAA"][-HISTORY_SESSIONS:]
-    assert {name: row[name] for name in panel.SETUP} == panel.setup_row(window, ENGINE)
+    assert {name: row[name] for name in panel.SETUP} == panel.setup_row(window, ENGINE, every_day)
     assert row["w_macd"] is not None and row["entry_setup"] in (0, 1)
 
 
@@ -174,6 +174,24 @@ def test_score_history_is_the_panels_score_of_the_last_sessions(engine: Engine) 
     assert history["AAA"] == [at(rows, day)["AAA"]["score"] for day in days[70:90]]
     assert history["AAA"][-1] is not None
     assert history["BBB"][:5] == [None] * 5 and history["BBB"][-1] is not None
+
+
+def test_score_history_skips_a_refused_session_and_ends_on_t(engine: Engine) -> None:
+    """A session `screen` would refuse takes no slot: the 20 are the 19 accepted ones before t, then t."""
+    days = seed(engine, "AAA", 100)
+    t, refused = days[89], days[85]
+    rows = build(engine, end=t)
+    history = panel.score_history(panel.load_prices(engine), t, lambda day: day != refused, ENGINE)
+    expected = [day for day in days[69:90] if day != refused]
+    assert history["AAA"] == [at(rows, day)["AAA"]["score"] for day in expected]
+
+
+def test_score_history_pads_the_front_when_few_sessions_are_accepted(engine: Engine) -> None:
+    days = seed(engine, "AAA", 100)
+    t = days[89]
+    history = panel.score_history(panel.load_prices(engine), t, lambda day: day >= days[85], ENGINE)
+    assert history["AAA"][:15] == [None] * 15 and len(history["AAA"]) == 20
+    assert history["AAA"][-1] == at(build(engine, end=t), t)["AAA"]["score"]
 
 
 def test_score_history_of_nothing_stored() -> None:

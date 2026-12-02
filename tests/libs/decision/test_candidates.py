@@ -16,6 +16,7 @@ from libs.decision.candidates import (
     read_input,
     score_trend,
     setup_inputs,
+    weekday,
     weekly_bars,
     write_input,
 )
@@ -103,6 +104,25 @@ def test_weekly_bars_leave_out_the_week_of_the_session_until_its_friday() -> Non
     assert friday[1].model_dump() == week
 
 
+def test_weekly_bars_close_a_week_on_its_last_working_day() -> None:
+    """Friday 2026-11-20 off: Thursday the 19th is the week's last session, so the week is whole on it."""
+    thursday = weekdays(MONDAY, MONDAY + dt.timedelta(days=17))
+    assert [week.date for week in weekly_bars(thursday)][-1] == dt.date(2026, 11, 13)  # Monday to Friday
+    off_friday = weekly_bars(thursday, lambda day: day.weekday() < 5 and day != dt.date(2026, 11, 20))
+    assert [week.date for week in off_friday][-1] == dt.date(2026, 11, 19)
+
+
+def test_weekly_bars_leave_out_a_first_week_cut_by_the_window() -> None:
+    """A window that starts on a Wednesday: its first week has working days before it, so it is not a whole week."""
+    wednesday = weekly_bars(weekdays(MONDAY + dt.timedelta(days=2), MONDAY + dt.timedelta(days=18)))
+    assert [week.date for week in wednesday] == [dt.date(2026, 11, 13), dt.date(2026, 11, 20)]
+    holiday = weekly_bars(  # the Monday and Tuesday off: the week starts on Wednesday and is whole
+        weekdays(MONDAY + dt.timedelta(days=2), MONDAY + dt.timedelta(days=18)),
+        lambda day: day.weekday() < 5 and day not in (MONDAY, MONDAY + dt.timedelta(days=1)),
+    )
+    assert holiday[0].date == dt.date(2026, 11, 6)
+
+
 def test_weekly_bars_of_nothing() -> None:
     assert weekly_bars([]) == []
 
@@ -173,26 +193,28 @@ def test_the_entry_setup_at_its_bounds() -> None:
     "change",
     [
         {"sessions_since_macd_cross": 3},  # crossed too long ago
-        {"sessions_since_macd_cross": None},
+        {"sessions_since_macd_cross": None},  # no cross in the window: known, not met
         {"macd_minus_signal": 0.0},  # back under its signal
-        {"macd_minus_signal": None},
         {"w_macd": 0.0},  # the weekly MACD is not low
-        {"w_macd": None},
         {"w_macd_hist": 0.001},  # the weekly histogram already positive
-        {"w_macd_hist": None},
         {"w_macd_hist_change": 0.0},  # not turning up
-        {"w_macd_hist_change": None},
     ],
 )
-def test_the_entry_setup_fails_on_any_missing_leg(change: dict) -> None:
-    assert not entry_setup(SETUP_MET | change)
+def test_the_entry_setup_fails_on_any_leg(change: dict) -> None:
+    assert entry_setup(SETUP_MET | change) is False
+
+
+@pytest.mark.parametrize("name", ["macd_minus_signal", "w_macd", "w_macd_hist", "w_macd_hist_change"])
+def test_the_entry_setup_is_unknown_without_a_macd_value(name: str) -> None:
+    """A short history, not a setup that failed: the tabular models see it missing, not 0."""
+    assert entry_setup(SETUP_MET | {name: None}) is None
 
 
 def test_the_setup_of_a_candidate_equals_the_panels() -> None:
     """The same rows as stored prices (the panel) and as history bars (the candidates) give the same values."""
     rows = make_rows("HPG", 260, daily_growth=1.001)
     bars = [Bar.model_validate(row.model_dump(include=set(Bar.model_fields))) for row in rows]
-    from_panel = panel.setup_row(rows, TalibIndicators())
+    from_panel = panel.setup_row(rows, TalibIndicators(), weekday)
     assert from_panel == {**setup_inputs(bars, TalibIndicators()), "entry_setup": int(entry_setup(from_panel))}
     assert from_panel["w_macd"] is not None and from_panel["w_volume_ratio"] is not None
 
@@ -218,12 +240,12 @@ def test_score_trend_needs_enough_known_scores() -> None:
 def test_a_candidate_carries_its_weeks_setup_and_scores(tmp_path: Path) -> None:
     write_history(tmp_path, "HPG", count=300)
     write_history(tmp_path, "FPT", count=300)
-    scores = {"HPG": [40.0 + n for n in range(20)]}
+    scores = {"HPG": [40.0 + n for n in range(20)]}  # the last, 59, replayed: the report's 70 replaces it
     hpg, fpt = build_input(report(result("HPG", 70), result("FPT", 60)), tmp_path, scores).symbols
-    # the last 260 rows only: one a calendar day here, so 37 completed weeks (260 sessions hold about 52)
-    assert len(hpg.weekly_bars) == 37 <= WEEKS
+    # the last 260 rows only, one a calendar day here: 37 weeks less the first, cut mid-week (260 sessions hold 52)
+    assert len(hpg.weekly_bars) == 36 <= WEEKS
     assert hpg.weekly_bars[-1].date < DAY  # DAY is a Tuesday: its week is not completed
     assert set(hpg.setup) == set(SETUP)
     assert hpg.entry_setup == entry_setup(hpg.setup)
-    assert (hpg.scores, hpg.score_trend.trend) == (scores["HPG"], "rising")
-    assert (fpt.scores, fpt.score_trend.trend) == ([None] * 20, None)  # no score history known
+    assert (hpg.scores, hpg.score_trend.trend) == ([*scores["HPG"][:-1], 70], "rising")
+    assert (fpt.scores, fpt.score_trend.trend) == ([None] * 19 + [60], None)  # no score history known

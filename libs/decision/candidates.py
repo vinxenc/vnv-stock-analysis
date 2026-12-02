@@ -11,7 +11,7 @@ another window would give other values.
 
 import datetime as dt
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -53,6 +53,14 @@ class Bar(Model):
     volume: int
 
 
+WorkingDay = Callable[[dt.date], bool]
+
+
+def weekday(day: dt.date) -> bool:
+    """The default calendar: Monday to Friday. The jobs pass the market's (`scripts.vn_holiday.off_reason`)."""
+    return day.weekday() < 5
+
+
 class Ohlcv(Protocol):
     """A daily bar: a `Bar` or a stored `Price` row."""
 
@@ -81,7 +89,7 @@ class Candidate(SymbolResult):
     bars: list[Bar]
     weekly_bars: list[Bar]
     setup: dict[str, float | None]
-    entry_setup: bool
+    entry_setup: bool | None
     scores: list[float | None]
     score_trend: ScoreTrend
 
@@ -103,15 +111,29 @@ def _bar_fields(row: dict) -> dict:
     return {key: row[key] for key in Bar.model_fields}
 
 
-def weekly_bars(daily: Sequence[Ohlcv]) -> list[Bar]:
-    """The completed weeks (Monday to Friday) of `daily`, each dated by its last session: the week of the last bar
-    (the session t) is left out unless t is a Friday or later, so a week whose Friday is a holiday counts only from the
-    next week on. The first week may be partial (the window starts mid-week)."""
+def _other_working_day(day: dt.date, step: int, is_working_day: WorkingDay) -> bool:
+    """Whether `day`'s ISO week has a working day after it (`step` 1) or before it (`step` -1)."""
+    week = day.isocalendar()[:2]
+    day += dt.timedelta(days=step)
+    while day.isocalendar()[:2] == week:
+        if is_working_day(day):
+            return True
+        day += dt.timedelta(days=step)
+    return False
+
+
+def weekly_bars(daily: Sequence[Ohlcv], is_working_day: WorkingDay = weekday) -> list[Bar]:
+    """The whole weeks (ISO weeks) of `daily`, each dated by its last session. The week of the last bar (the session t)
+    is left out while a working day of it is still to come, so the Thursday before a holiday Friday completes its week;
+    the first week is left out when it has a working day before the window's first bar (the window starts mid-week, or
+    the symbol was listed mid-week)."""
     weeks: dict[tuple[int, int], list[Ohlcv]] = {}
     for bar in daily:
         weeks.setdefault(bar.date.isocalendar()[:2], []).append(bar)
-    if daily and daily[-1].date.weekday() < 4:
+    if daily and _other_working_day(daily[-1].date, 1, is_working_day):
         weeks.pop(daily[-1].date.isocalendar()[:2])
+    if daily and _other_working_day(daily[0].date, -1, is_working_day):
+        weeks.pop(daily[0].date.isocalendar()[:2], None)
     return [
         Bar(
             date=week[-1].date,
@@ -125,7 +147,9 @@ def weekly_bars(daily: Sequence[Ohlcv]) -> list[Bar]:
     ]
 
 
-def setup_inputs(daily: Sequence[Ohlcv], engine: Indicators) -> dict[str, float | None]:
+def setup_inputs(
+    daily: Sequence[Ohlcv], engine: Indicators, is_working_day: WorkingDay = weekday
+) -> dict[str, float | None]:
     """The SETUP values on the window `daily` (the last HISTORY_SESSIONS bars up to t): MACD (12, 26, 9) values as a
     fraction of the close, so they compare across symbols; a value is None until its window is full."""
     out: dict[str, float | None] = dict.fromkeys(SETUP)
@@ -141,7 +165,7 @@ def setup_inputs(daily: Sequence[Ohlcv], engine: Indicators) -> dict[str, float 
         if now > 0 >= before:
             out["sessions_since_macd_cross"] = age
             break
-    weeks = weekly_bars(daily)
+    weeks = weekly_bars(daily, is_working_day)
     if not weeks:
         return out
     week = weeks[-1]
@@ -161,24 +185,15 @@ def setup_inputs(daily: Sequence[Ohlcv], engine: Indicators) -> dict[str, float 
     return out
 
 
-def entry_setup(setup: dict[str, float | None]) -> bool:
+def entry_setup(setup: dict[str, float | None]) -> bool | None:
     """The plan's rule: the daily MACD crossed above its signal at most CROSS_SESSIONS sessions ago and is still above
-    it; the weekly MACD line is below 0 and its histogram at most 0 and higher than the week before. A missing value
-    fails it."""
+    it; the weekly MACD line is below 0 and its histogram at most 0 and higher than the week before. None when a MACD
+    value it reads is not known yet (a short history); no cross in the window is known, and fails it."""
     age, gap = setup["sessions_since_macd_cross"], setup["macd_minus_signal"]
     w_macd, w_hist, w_change = setup["w_macd"], setup["w_macd_hist"], setup["w_macd_hist_change"]
-    return (
-        age is not None
-        and age <= CROSS_SESSIONS
-        and gap is not None
-        and gap > 0
-        and w_macd is not None
-        and w_macd < 0
-        and w_hist is not None
-        and w_hist <= 0
-        and w_change is not None
-        and w_change > 0
-    )
+    if gap is None or w_macd is None or w_hist is None or w_change is None:
+        return None
+    return age is not None and age <= CROSS_SESSIONS and gap > 0 and w_macd < 0 and w_hist <= 0 < w_change
 
 
 def score_trend(scores: list[float | None]) -> ScoreTrend:
@@ -207,12 +222,14 @@ def build_input(
     min_score: float = MIN_SCORE,
     bars: int = BARS,
     engine: Indicators | None = None,
+    is_working_day: WorkingDay = weekday,
 ) -> DecisionInput:
     """The symbols of `report` scored `min_score` or more, in the report's order, each with its last `bars` bars up to
     the session (`report.as_of`), never after, its last WEEKS completed weeks and its setup (both from the last
-    HISTORY_SESSIONS bars), and its score history from `scores` (symbol -> SCORE_SESSIONS scores; a symbol missing
-    from it has none known). A symbol without a score (insufficient data) is never a candidate. Every candidate must
-    have its history file: the analysis was computed from the same directory."""
+    HISTORY_SESSIONS bars), and its score history from `scores` (symbol -> SCORE_SESSIONS scores, the last on the
+    session; a symbol missing from it has none known), whose last one is replaced by the report's own score, the one
+    the candidate shows. A symbol without a score (insufficient data) is never a candidate. Every candidate must have
+    its history file: the analysis was computed from the same directory."""
     engine = engine or TalibIndicators()
     candidates = []
     for result in report.symbols:
@@ -220,13 +237,14 @@ def build_input(
             continue
         history = [bar for bar in read_bars(history_dir / f"{result.symbol}.json") if bar.date <= report.as_of]
         window = history[-HISTORY_SESSIONS:]
-        setup = setup_inputs(window, engine)
-        history_scores = (scores or {}).get(result.symbol, [None] * SCORE_SESSIONS)
+        setup = setup_inputs(window, engine, is_working_day)
+        known = (scores or {}).get(result.symbol, [None] * SCORE_SESSIONS)
+        history_scores = [*known[:-1], result.score]
         candidates.append(
             Candidate(
                 **result.model_dump(),
                 bars=history[-bars:],
-                weekly_bars=weekly_bars(window)[-WEEKS:],
+                weekly_bars=weekly_bars(window, is_working_day)[-WEEKS:],
                 setup=setup,
                 entry_setup=entry_setup(setup),
                 scores=history_scores,

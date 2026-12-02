@@ -11,6 +11,7 @@ Exit 0 = written, anything else = crash (a missing file, a history file missing 
 """
 
 import sys
+from datetime import date
 from pathlib import Path
 
 from sqlalchemy import Engine
@@ -26,6 +27,10 @@ from scripts.vn_holiday import off_reason
 logger = LogxideLogger("vn_stock_decision_filter")
 
 
+def working_day(day: date) -> bool:
+    return off_reason(day) is None
+
+
 def main(
     analysis_json: Path = Path("out/vn_stock_analysis.json"),
     history_dir: Path = Path("out/vn_stock_history"),
@@ -39,8 +44,8 @@ def main(
     scores = {}
     if any(result.score is not None and result.score >= MIN_SCORE for result in report.symbols):
         prices = panel.load_prices(engine or connect())
-        scores = panel.score_history(prices, report.as_of, lambda day: off_reason(day) is None, TalibIndicators())
-    data = build_input(report, history_dir, scores)
+        scores = panel.score_history(prices, report.as_of, working_day, TalibIndicators())
+    data = build_input(report, history_dir, scores, is_working_day=working_day)
     write_input(data, output_json)
     scored = sum(result.score is not None for result in report.symbols)
     line = f"Decision input of {report.as_of}: {len(data.symbols)} of {scored} scored symbols at {MIN_SCORE} or more"

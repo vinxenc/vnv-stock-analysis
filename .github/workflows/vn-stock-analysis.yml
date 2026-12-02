@@ -480,7 +480,7 @@ jobs:
     name: vn stock kronos decision
     needs: vn_stock_decision_filter  # skipped with it; in parallel with every other decider
     runs-on: ubuntu-latest
-    timeout-minutes: 60  # not measured yet on the runner (plan, step 5b); 20 paths of 20 steps since Phase 6 step 3
+    timeout-minutes: 120  # 20 paths of 20 steps since Phase 6 step 3: 34 series took 19 min on a Mac (2 threads)
     environment: production  # DATABASE_URL is an environment secret; limited to master
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
