@@ -1,6 +1,6 @@
 # Phase 6 — 20-session horizon: relative-strength label, MACD entry setup, weekly chart
 
-Status: **in progress** (planned 2026-11-30, user). Step 1 is built (2026-12-01); steps 2 and 3 are built together, one PR (user, 2026-12-02); step 4 is built (2026-12-03); step 5 is moved to [tech-debt.md](tech-debt.md). It replaces the 5-session question of every Phase 2 decider ([phase-2-llm-decision.md](phase-2-llm-decision.md)): the 5-session forward test is not kept (user, 2026-11-30). Its hypotheses are written down here **before** any test on unseen data, as Phase 3 did ([phase-3-logistic-regression-score.md](phase-3-logistic-regression-score.md)). Work through the checklist in order: one step = one PR.
+Status: **in progress** (planned 2026-11-30, user). Step 1 is built (2026-12-01); steps 2 and 3 are built together, one PR (user, 2026-12-02); step 4 is built (2026-12-03); step 5 was moved to [tech-debt.md](tech-debt.md), its report is built (2026-12-03) and waits for outcomes. It replaces the 5-session question of every Phase 2 decider ([phase-2-llm-decision.md](phase-2-llm-decision.md)): the 5-session forward test is not kept (user, 2026-11-30). Its hypotheses are written down here **before** any test on unseen data, as Phase 3 did ([phase-3-logistic-regression-score.md](phase-3-logistic-regression-score.md)). Work through the checklist in order: one step = one PR.
 
 ## Why
 
@@ -94,10 +94,17 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
 
 ### 5. Measure
 
-Moved to [tech-debt.md](tech-debt.md) (user, 2026-12-01), with Phase 2 step 9: to build later.
+Moved to [tech-debt.md](tech-debt.md) (user, 2026-12-01), with Phase 2 step 9. The report is built (2026-12-03, user: both steps at once): `scripts/vn_stock_decision_report.py` writes `out/vn_stock_decision_report.md` from the database, the numbers in `libs/decision/measure.py`. Run it locally only (it names symbols; the job logs are public). No answer to the 20-session question has an outcome before about 2027-01 (20 sessions after 2026-12-02), so it says so until then; reading it is Phase 2 step 9's "Done when".
 
-- [ ] The Phase 2 step 9 report on `top20_20` (H1 to H4), per non-overlapping 20-session period, split by regime.
-- [ ] Calibration and Brier score of each decider against **the event its probability is for**: `top20_20` for the LLM, Jev and the tabular deciders; `hit10_20` for the forecast deciders, never `top20_20` (a +5% return can be `top20_20` in a falling market and still miss +10%). Their `buy` is also counted on `top20_20` for H4, as a hit rate only.
+Fixed before any outcome (2026-12-03, chosen by Claude, to overrule now or never):
+- **Rows**: only the answers to the 20-session question (`asks_top20_20`): the LLM from `PROMPT_VERSION` 4, Jev from `QUESTION_VERSION` 2 (both by `input.prompt_version`, their model names do not change), the tabular deciders by `top20_20` in the model name, the forecast deciders by the suffix `-hit10_20`. Migration 0012 filled `hit` on the older rows too, so a date alone does not tell them apart.
+- **Label and base rate**: both recomputed by the report from the same SQL as `_FILL` (`outcome.universe_labels`, the CTEs of `_FILL` up to `labels`), never the stored `hit` (frozen after `REFRESH_SESSIONS`), so a hit and its session's base rate come from the same bars.
+- **Period**: consecutive blocks of 20 stored sessions counted from the first session decided on the 20-session question (stable from run to run). Per block, the hit rate of a selection minus the mean base rate of its rows' sessions; the excess is the mean over the blocks, the t-statistic over the blocks (none with fewer than 2). Adjacent blocks still overlap by up to 19 sessions of outcome at their border.
+- **Regime**: up when the equal-weight index (the mean one-day change of every stored symbol within `MAX_MOVE`, compounded) is above its 50-session average on t, bars up to t only; unknown before 50 sessions.
+- **Selections**: every candidate (H1), the top 5 by score, `entry_setup` true (H2) and false, the daily cross with the weekly histogram > 0 (H3; its candidates' setup is read from the LLM's or Jev's stored `input.candidate`), and each decider's buys (H4).
+
+- [x] The Phase 2 step 9 report on `top20_20` (H1 to H4), per non-overlapping 20-session period, split by regime.
+- [x] Calibration and Brier score of each decider against **the event its probability is for**: `top20_20` for the LLM, Jev and the tabular deciders; `hit10_20` for the forecast deciders, never `top20_20` (a +5% return can be `top20_20` in a falling market and still miss +10%). Their `buy` is also counted on `top20_20` for H4, as a hit rate only.
 
 ### Later: exit rule (not planned yet, user 2026-11-30)
 - [ ] Define a **distribution phase** before measuring it. Starting point, the project's own distribution day (`features.no_distribution_day`, indicator #21: a session that falls ≥ 3% on volume ≥ 1.5× the 20-session average); candidates for the phase: two such days within 5 sessions, or a weekly close under the 10-week average. To fix before the test, not after.

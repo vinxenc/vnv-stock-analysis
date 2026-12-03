@@ -3,7 +3,7 @@ import datetime as dt
 import pytest
 from sqlalchemy import Engine, text
 
-from libs.decision.outcome import HORIZON, REFRESH_SESSIONS, fill_outcomes
+from libs.decision.outcome import HORIZON, REFRESH_SESSIONS, fill_outcomes, universe_labels
 
 # 24 market sessions from Monday 2026-09-07, weekdays without a public holiday (the script tests use the real calendar);
 # MARKET trades on all of them, so they are the calendar.
@@ -323,3 +323,14 @@ def test_a_row_answered_again_is_filled_again(market: Engine) -> None:
 
 def test_no_decision_does_nothing(market: Engine) -> None:
     assert fill(market) == (0, 0, 0, 0)
+
+
+def test_the_universe_labels_cover_every_symbol_of_a_decided_session(market: Engine) -> None:
+    with market.connect() as connection:
+        assert universe_labels(connection, lambda day: day.weekday() < 5) == {}  # nothing decided
+    for n, symbol in enumerate("ABCDEF", start=1):  # +1% to +6%, F also reaches hit10_20
+        stock(market, symbol, 10.0, 10.0 + n / 10 + (0.5 if symbol == "F" else 0))
+    decide(market, "A")  # one decision is enough: the base rate is over the whole universe
+    with market.connect() as connection:
+        labels = universe_labels(connection, lambda day: day.weekday() < 5)
+    assert labels == {(S[0], s): (s == "F", s == "F") for s in "ABCDEF"}

@@ -1,0 +1,211 @@
+"""The measure of the deciders (Phase 2 step 9, on Phase 6's `top20_20`; docs/plans/phase-6-20-session-horizon.md,
+"Hypotheses" and step 5). Plain Python on rows the script reads, so every number is tested without a database.
+
+- **Rows**: only the answers to the 20-session question (`asks_top20_20`): the older ones answered +3% in 5 sessions,
+  and migration 0012 filled their `hit` with `top20_20` too.
+- **Label**: recomputed with the session's universe (`outcome.universe_labels`), never the stored `hit`, which is
+  frozen after REFRESH_SESSIONS, so a hit and its session's base rate always come from the same bars.
+- **Base rate**: the share of `top20_20` over the session's whole universe, computed, not taken as 20%.
+- **Period**: consecutive blocks of HORIZON stored sessions, counted from the first session decided on the 20-session
+  question, so a block never moves from one run to the next. The t-statistic is over the blocks: per block, the hit
+  rate of the selection minus the mean base rate of its rows' sessions.
+- **Regime**: up when the equal-weight index (the mean one-day change of every stored symbol within MAX_MOVE,
+  compounded) is above its REGIME_SESSIONS-session average on t, from bars up to t only; None before that.
+"""
+
+import datetime as dt
+import math
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from itertools import accumulate
+from statistics import fmean, stdev
+from typing import NamedTuple
+
+from libs.decision.candidates import CROSS_SESSIONS
+from libs.decision.outcome import HORIZON
+
+REGIME_SESSIONS = 50
+TOP = 5  # the baseline "the top 5 by score"
+BINS = 10  # calibration: probabilities in bins of 0.1
+# The first version of each decider that answers the 20-session question (Phase 6 step 3).
+LLM_PROMPT, JEV_QUESTION = 4, 2
+
+
+def asks_top20_20(decider: str, model_name: str, prompt_version: int | None) -> bool:
+    """Whether the answer is to the 20-session question: by the prompt version for the LLM and Jev, whose model names
+    do not change with it, by the model name for the others."""
+    match decider:
+        case "llm":
+            return (prompt_version or 0) >= LLM_PROMPT
+        case "decision_model":
+            return (prompt_version or 0) >= JEV_QUESTION
+        case "tabular":
+            return "top20_20" in model_name
+        case "forecast":
+            return model_name.endswith("-hit10_20")
+    return False
+
+
+@dataclass(frozen=True)
+class Answer:
+    """One decider's answer about one symbol on one session, with the session's outcome."""
+
+    session: dt.date
+    symbol: str
+    key: str  # model_name, plus the prompt version for the LLM and Jev
+    forecast: bool  # its probability is for hit10_20, not top20_20
+    probability: float
+    buy: bool
+    hit: bool  # top20_20
+    hit10_20: bool
+
+
+@dataclass(frozen=True)
+class Item:
+    """One row of a selection: its session's period, regime and base rate, and whether it is a hit."""
+
+    period: int
+    up: bool | None
+    base: float
+    hit: bool
+
+
+class Stat(NamedTuple):
+    rows: int
+    periods: int
+    rate: float | None  # hit rate of the selection
+    base: float | None  # mean base rate of its rows' sessions
+    excess: float | None  # mean over the periods of (rate - base)
+    t: float | None  # of the excess over the periods; None with fewer than 2 or no spread
+
+
+def stat(items: Sequence[Item]) -> Stat:
+    if not items:
+        return Stat(0, 0, None, None, None, None)
+    blocks: dict[int, list[Item]] = defaultdict(list)
+    for item in items:
+        blocks[item.period].append(item)
+    excess = [fmean(i.hit for i in block) - fmean(i.base for i in block) for block in blocks.values()]
+    spread = stdev(excess) if len(excess) > 1 else 0.0
+    t = fmean(excess) / (spread / math.sqrt(len(excess))) if spread > 0 else None
+    return Stat(len(items), len(blocks), fmean(i.hit for i in items), fmean(i.base for i in items), fmean(excess), t)
+
+
+def regimes(changes: Sequence[tuple[dt.date, float]]) -> dict[dt.date, bool | None]:
+    """`changes`: (date, mean one-day change of the stored symbols), ascending. Up when the compounded index is above
+    its average over the last REGIME_SESSIONS sessions, t included."""
+    dates, moves = zip(*changes, strict=True) if changes else ((), ())
+    index = list(accumulate((1 + move for move in moves), lambda level, step: level * step))
+    return {
+        day: index[n] > fmean(index[n + 1 - REGIME_SESSIONS : n + 1]) if n + 1 >= REGIME_SESSIONS else None
+        for n, day in enumerate(dates)
+    }
+
+
+def calibration(
+    probabilities: Sequence[float], events: Sequence[bool]
+) -> tuple[float, list[tuple[int, int, float, float]]]:
+    """The Brier score and, per non-empty bin of 0.1, (bin, rows, mean probability, hit rate)."""
+    brier = fmean((p - e) ** 2 for p, e in zip(probabilities, events, strict=True))
+    bins: dict[int, list[tuple[float, bool]]] = defaultdict(list)
+    for p, e in zip(probabilities, events, strict=True):
+        bins[min(int(p * BINS), BINS - 1)].append((p, e))
+    return brier, [
+        (n, len(rows), fmean(p for p, _ in rows), fmean(e for _, e in rows)) for n, rows in sorted(bins.items())
+    ]
+
+
+class Setup(NamedTuple):
+    """What the report reads of a candidate, from the input the LLM or Jev stored."""
+
+    score: float | None
+    entry_setup: bool | None
+    setup: dict[str, float | None]
+
+
+def daily_cross_weekly_up(setup: dict[str, float | None]) -> bool:
+    """H3: the daily part of the entry setup, with the weekly histogram already above 0."""
+    age, gap, w_hist = setup.get("sessions_since_macd_cross"), setup.get("macd_minus_signal"), setup.get("w_macd_hist")
+    return (
+        age is not None and age <= CROSS_SESSIONS and gap is not None and gap > 0 and w_hist is not None and w_hist > 0
+    )
+
+
+def report(
+    answers: Sequence[Answer],
+    universe: dict[tuple[dt.date, str], tuple[bool, bool]],
+    candidates: dict[tuple[dt.date, str], Setup],
+    sessions: Sequence[dt.date],
+    regime: dict[dt.date, bool | None],
+) -> str:
+    """The report in Markdown. `answers`: the labelled answers to the 20-session question; `sessions`: every stored
+    session, ascending."""
+    if not answers:
+        return "# Deciders on top20_20\n\nNo answer to the 20-session question has an outcome yet.\n"
+    hits: dict[dt.date, list[bool]] = defaultdict(list)
+    for (t, _), (hit, _) in universe.items():
+        hits[t].append(hit)
+    base = {t: fmean(values) for t, values in hits.items()}
+    position = {day: n for n, day in enumerate(sessions)}
+    first = position[min(a.session for a in answers)]
+
+    def item(session: dt.date, hit: bool) -> Item:
+        return Item((position[session] - first) // HORIZON, regime.get(session), base[session], hit)
+
+    picked = {(a.session, a.symbol): a.hit for a in answers}  # every candidate decided, with its label
+    selections: dict[str, list[Item]] = {"every candidate (H1)": [item(t, hit) for (t, _), hit in picked.items()]}
+    by_session: dict[dt.date, list[tuple[float, bool]]] = defaultdict(list)
+    for (t, symbol), hit in picked.items():
+        if (known := candidates.get((t, symbol))) and known.score is not None:
+            by_session[t].append((known.score, hit))
+    selections[f"top {TOP} by score"] = [
+        item(t, hit) for t, rows in by_session.items() for _, hit in sorted(rows, reverse=True)[:TOP]
+    ]
+    setups = {key: c for key, c in candidates.items() if key in picked}
+    selections["entry_setup (H2)"] = [item(t, picked[t, s]) for (t, s), c in setups.items() if c.entry_setup]
+    selections["no entry_setup"] = [item(t, picked[t, s]) for (t, s), c in setups.items() if c.entry_setup is False]
+    selections["daily cross, weekly histogram > 0 (H3)"] = [
+        item(t, picked[t, s]) for (t, s), c in setups.items() if daily_cross_weekly_up(c.setup)
+    ]
+    keys = sorted({a.key for a in answers})
+    for key in keys:
+        selections[f"buy: {key} (H4)"] = [item(a.session, a.hit) for a in answers if a.key == key and a.buy]
+
+    lines = [
+        "# Deciders on top20_20",
+        "",
+        f"{len(picked)} candidate rows with an outcome, {len({a.session for a in answers})} sessions. Excess: per"
+        f" period of {HORIZON} sessions, hit rate minus the sessions' base rate, averaged; t over the periods.",
+        "",
+        "| Selection | Rows | Periods | Hit rate | Base rate | Excess | t | Excess, up | Excess, down |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for name, items in selections.items():
+        whole = stat(items)
+        up, down = (stat([i for i in items if i.up is flag]) for flag in (True, False))
+        cells = [name, str(whole.rows), str(whole.periods), _pct(whole.rate), _pct(whole.base), _signed(whole.excess)]
+        cells += [_num(whole.t), f"{_signed(up.excess)} ({up.rows})", f"{_signed(down.excess)} ({down.rows})"]
+        lines.append("| " + " | ".join(cells) + " |")
+    lines += ["", "## Calibration", "", "| Decider | Event | Rows | Brier | Bins (0.1 wide: rows, mean p, hit rate) |"]
+    lines.append("|---|---|---|---|---|")
+    for key in keys:
+        mine = [a for a in answers if a.key == key]
+        forecast = mine[0].forecast
+        events = [a.hit10_20 if forecast else a.hit for a in mine]
+        brier, bins = calibration([a.probability for a in mine], events)
+        shown = "; ".join(f"{n / BINS:.1f}: {rows}, {p:.2f}, {_pct(rate)}" for n, rows, p, rate in bins)
+        lines.append(f"| {key} | {'hit10_20' if forecast else 'top20_20'} | {len(mine)} | {brier:.3f} | {shown} |")
+    return "\n".join(lines) + "\n"
+
+
+def _pct(value: float | None) -> str:
+    return "—" if value is None else f"{value:.1%}"
+
+
+def _signed(value: float | None) -> str:
+    return "—" if value is None else f"{value:+.1%}"
+
+
+def _num(value: float | None) -> str:
+    return "—" if value is None else f"{value:.2f}"
