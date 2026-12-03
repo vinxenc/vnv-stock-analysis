@@ -58,7 +58,7 @@ _RANGE = text(
 # the holiday calendar in (t, t+HORIZON] must number HORIZON too: a session the sync missed for every symbol is absent
 # from the stored dates, which would stretch the window by one. The returns and the rank are computed in numeric, so a
 # return exactly on a bound is a hit and the Python form gives the same answer.
-_FILL = text(f"""
+_LABELS = f"""
 WITH pending AS (  -- every decision still refreshed, with its stored outcome (the snapshot before the UPDATE)
     SELECT date, symbol, model_name, hit FROM vn_stock_decisions WHERE date >= CAST(:first AS date)
 ),
@@ -125,7 +125,11 @@ labels AS (
         below > (1 - CAST(:top_share AS numeric)) * others OR return_20 >= CAST(:big_move AS numeric) AS hit,
         move_20 >= CAST(:target_forecast AS numeric) AS hit10_20
     FROM ranked
-),
+)"""
+
+_FILL = text(
+    _LABELS
+    + """,
 target AS (  -- every due decision with its outcome now: none (all null) when its window no longer qualifies
     SELECT pending.date, pending.symbol, pending.model_name, pending.hit AS before,
         labels.return_20, labels.percentile_20, labels.hit, labels.hit10_20
@@ -148,7 +152,12 @@ SELECT
     (SELECT count(*) FROM written WHERE before IS NOT NULL AND hit IS NOT NULL) AS refreshed,
     (SELECT count(*) FROM written WHERE before IS NOT NULL AND hit IS NULL) AS cleared,
     (SELECT count(*) FROM target WHERE hit IS NULL) AS left_empty
-""")
+"""
+)
+
+# The labels of every symbol of the universe of every decided session whose window is stored: the session's base rate
+# for the report of Phase 2 step 9, from the same rules as the decisions' own labels.
+_UNIVERSE = text(_LABELS + "\nSELECT t, symbol, hit, hit10_20 FROM labels")
 
 
 class Counts(NamedTuple):
@@ -166,8 +175,26 @@ def fill_outcomes(connection: Connection, is_working_day: Callable[[dt.date], bo
     missing session: t+HORIZON itself is counted in the stored dates.
     """
     first, last = connection.execute(_RANGE, {"refresh": REFRESH_SESSIONS}).one()
+    return Counts(*connection.execute(_FILL, _params(first, last, is_working_day)).one())
+
+
+def universe_labels(
+    connection: Connection, is_working_day: Callable[[dt.date], bool]
+) -> dict[tuple[dt.date, str], tuple[bool, bool]]:
+    """(t, symbol) -> (`top20_20`, `hit10_20`) for every symbol of the universe of every decided session whose window
+    is stored, recomputed now, decided or not: a session's base rate is the share of its universe that is a hit."""
+    first, last = connection.execute(
+        text("SELECT (SELECT min(date) FROM vn_stock_decisions), (SELECT max(date) FROM vn_stock_prices)")
+    ).one()
+    if first is None or last is None:
+        return {}
+    rows = connection.execute(_UNIVERSE, _params(first, last, is_working_day))
+    return {(t, symbol): (hit, hit10_20) for t, symbol, hit, hit10_20 in rows}
+
+
+def _params(first: dt.date | None, last: dt.date | None, is_working_day: Callable[[dt.date], bool]) -> dict:
     days = [first + dt.timedelta(days=i) for i in range((last - first).days + 1)] if first and last else []
-    params = {
+    return {
         "horizon": HORIZON,
         "max_move": MAX_MOVE,
         "min_turnover": MIN_TURNOVER,
@@ -178,7 +205,6 @@ def fill_outcomes(connection: Connection, is_working_day: Callable[[dt.date], bo
         "first": first,
         "last": last,
     }
-    return Counts(*connection.execute(_FILL, params).one())
 
 
 def _numeric(value: float) -> Decimal:

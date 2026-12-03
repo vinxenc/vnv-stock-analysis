@@ -1,6 +1,6 @@
 # Phase 6 — 20-session horizon: relative-strength label, MACD entry setup, weekly chart
 
-Status: **in progress** (planned 2026-11-30, user). Step 1 is built (2026-12-01); steps 2 and 3 are built together, one PR (user, 2026-12-02); step 5 is moved to [tech-debt.md](tech-debt.md). It replaces the 5-session question of every Phase 2 decider ([phase-2-llm-decision.md](phase-2-llm-decision.md)): the 5-session forward test is not kept (user, 2026-11-30). Its hypotheses are written down here **before** any test on unseen data, as Phase 3 did ([phase-3-logistic-regression-score.md](phase-3-logistic-regression-score.md)). Work through the checklist in order: one step = one PR.
+Status: **in progress** (planned 2026-11-30, user). Step 1 is built (2026-12-01); steps 2 and 3 are built together, one PR (user, 2026-12-02); step 4 is built (2026-12-03); step 5 was moved to [tech-debt.md](tech-debt.md), its report is built (2026-12-03) and waits for outcomes. It replaces the 5-session question of every Phase 2 decider ([phase-2-llm-decision.md](phase-2-llm-decision.md)): the 5-session forward test is not kept (user, 2026-11-30). Its hypotheses are written down here **before** any test on unseen data, as Phase 3 did ([phase-3-logistic-regression-score.md](phase-3-logistic-regression-score.md)). Work through the checklist in order: one step = one PR.
 
 ## Why
 
@@ -40,6 +40,7 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
 ### 1. Outcome, label and migration
 - [x] `libs/decision/outcome.py`: `HORIZON = 20`, the label `top20_20` (entry at the open of t+1, the close of t+20, the session percentile over the screen's universe of t, or +20%); `TARGET` and `MAX_MOVE` reviewed for 20 sessions.
   - Built (2026-12-01): `TARGET` is gone; `TOP_SHARE = 0.2`, `BIG_MOVE = 0.20` and `TARGET_FORECAST = 0.10`, all `Decimal`. `MAX_MOVE` stays 0.075: it bounds a one-day move, whatever the horizon.
+  - `MIN_TURNOVER` went from 20 to 10 billion VND (user, 2026-12-03), before any answer to the 20-session question had an outcome, so every `top20_20` is ranked in the wider universe; the exploration's numbers above were on the 20-billion one.
   - The universe of t is the screen's rule (`MIN_TURNOVER` over `TURNOVER_SESSIONS` rows, a traded bar on t), recomputed in `_FILL` from `vn_stock_prices`: `vn_stock_rankings` leaves out the symbols scored 0 or null, so it is not the universe. Only its symbols with an outcome are ranked (a symbol halted or past an ex-rights gap drops out).
   - "Above the 80th percentile" is a rank, in integers: more than 80% of the session's other ranked symbols returned less (`percentile_20`, ties share the lower rank, so a tie at the cutoff is not above it); `hit` is that or `return_20` ≥ +20%. The Python form is `outcome` plus `rank`, and `test_panel.py` checks it against the SQL on every rule.
   - Every symbol decided on t is in the universe of t too (PR #49 review): bars re-stored since the screen (a dividend adjustment) can put a candidate just under `MIN_TURNOVER`, and it must not lose its outcome. The panel has no decisions, so its universe is `replay`'s alone.
@@ -76,8 +77,9 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
   - Built (2026-12-02): `HORIZON` and `TARGET` (`TARGET_FORECAST`) come from `outcome.py`; new `model_name`s `amazon/chronos-2-hit10_20`, `NX-AI/TiRex-2-hit10_20`, `NeoQuasar/Kronos-base-hit10_20`; the stored forecast is `quantiles_20` or `paths_20`. Kronos now samples 20 paths of 20 steps: 34 series of 260 bars (a day's candidates) took 1,150 s, 19 minutes, on a Mac with 2 threads (2026-12-02; the live test's 4 series: Kronos 121 s, Chronos-2 7.5 s, TiRex-2 4.6 s), so its job's timeout goes from 45 to 120 minutes (PR #50 review), still not measured on the runner. The notify job waits for it: the messages can come about an hour after the deciders start.
 
 ### 4. Message
-- [ ] The step-7 messages (the overview and each buy call) show `entry_setup` per symbol.
-- [ ] **Score colours** in every report (user, 2026-11-30), the same bands everywhere:
+- [x] The step-7 messages (the overview and each buy call) show `entry_setup` per symbol.
+  - Built (2026-12-03, `libs/decision/report.py`): `setup ✓`, `setup ✗`, or `setup ?` when it is None (not known yet), after the score; the overview's footer explains it.
+- [x] **Score colours** in every report (user, 2026-11-30), the same bands everywhere:
 
   | Score | Colour |
   |---|---|
@@ -89,13 +91,21 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
   | 80 and more | purple |
 
   One function maps a score to its band (a lower bound belongs to the band it starts). The messages are plain text, without colour, so they show the band as a coloured mark before the score; light and dark green need two marks that read apart (for example 🟢 and 🟩), and none may be 🟢 while step 7's overview uses it for a buy call: choose them here.
+  - Built (2026-12-03): `band()`, `BANDS` and `LEGEND` in `libs/analysis/summary.py`: 🔵 🔴 🟡 🟩 🌲 🟣, light green 🟩 and dark green 🌲 (not 🟢, the buy-call mark). "Every report" is the two messages and the job summary table of `vn_stock_analyze`, the human-facing ones; the research files are not reports for people. The overview's footer carries the legend.
 
 ### 5. Measure
 
-Moved to [tech-debt.md](tech-debt.md) (user, 2026-12-01), with Phase 2 step 9: to build later.
+Moved to [tech-debt.md](tech-debt.md) (user, 2026-12-01), with Phase 2 step 9. The report is built (2026-12-03, user: both steps at once): `scripts/vn_stock_decision_report.py` writes `out/vn_stock_decision_report.md` from the database, the numbers in `libs/decision/measure.py`. Run it locally only (it names symbols; the job logs are public). No answer to the 20-session question has an outcome before about 2027-01 (20 sessions after 2026-12-02), so it says so until then; reading it is Phase 2 step 9's "Done when".
 
-- [ ] The Phase 2 step 9 report on `top20_20` (H1 to H4), per non-overlapping 20-session period, split by regime.
-- [ ] Calibration and Brier score of each decider against **the event its probability is for**: `top20_20` for the LLM, Jev and the tabular deciders; `hit10_20` for the forecast deciders, never `top20_20` (a +5% return can be `top20_20` in a falling market and still miss +10%). Their `buy` is also counted on `top20_20` for H4, as a hit rate only.
+Fixed before any outcome (2026-12-03, chosen by Claude, to overrule now or never):
+- **Rows**: only the answers to the 20-session question (`asks_top20_20`): the LLM from `PROMPT_VERSION` 4, Jev from `QUESTION_VERSION` 2 (both by `input.prompt_version`, their model names do not change), the tabular deciders by `top20_20` in the model name, the forecast deciders by the suffix `-hit10_20`. Migration 0012 filled `hit` on the older rows too, so a date alone does not tell them apart.
+- **Label and base rate**: both recomputed by the report from the same SQL as `_FILL` (`outcome.universe_labels`, the CTEs of `_FILL` up to `labels`), never the stored `hit` (frozen after `REFRESH_SESSIONS`), so a hit and its session's base rate come from the same bars.
+- **Period**: consecutive blocks of 20 stored sessions counted from the first session decided on the 20-session question (stable from run to run). Per block, the hit rate of a selection minus the mean base rate of its rows' sessions; the excess is the mean over the blocks, the t-statistic over the blocks (none with fewer than 2). Only complete blocks count, once the t+20 of their last session is stored, so a short last block never weighs as much as a full one (on the local database a 1-row last block turned a hit rate under the base rate into a +35% excess). Adjacent blocks still overlap by up to 19 sessions of outcome at their border.
+- **Regime**: up when the equal-weight index (the mean one-day change of every stored symbol within `MAX_MOVE`, from the session just before only, compounded) is above its 50-session average on t, bars up to t only; unknown before 50 sessions. Every stored symbol, not only the liquid ones (user, 2026-12-03), although the exploration's numbers were on the liquid panel.
+- **Selections**: every candidate (H1), the top 5 by score, `entry_setup` true (H2) and false, the daily cross with the weekly histogram > 0 (H3; its candidates' setup is read from the LLM's or Jev's stored `input.candidate`), and each decider's buys (H4). A second table repeats H1 and H4 on the same rows (PR #51 review): the rows that every decider due on their session answered (one is due between its first and its last answer), so a failed or partial run never compares deciders on different candidates.
+
+- [x] The Phase 2 step 9 report on `top20_20` (H1 to H4), per non-overlapping 20-session period, split by regime.
+- [x] Calibration and Brier score of each decider against **the event its probability is for**: `top20_20` for the LLM, Jev and the tabular deciders; `hit10_20` for the forecast deciders, never `top20_20` (a +5% return can be `top20_20` in a falling market and still miss +10%). Their `buy` is also counted on `top20_20` for H4, as a hit rate only.
 
 ### Later: exit rule (not planned yet, user 2026-11-30)
 - [ ] Define a **distribution phase** before measuring it. Starting point, the project's own distribution day (`features.no_distribution_day`, indicator #21: a session that falls ≥ 3% on volume ≥ 1.5× the 20-session average); candidates for the phase: two such days within 5 sessions, or a weekly close under the 10-week average. To fix before the test, not after.

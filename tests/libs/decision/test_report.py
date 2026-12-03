@@ -37,16 +37,19 @@ def test_one_buy_is_a_buy_call() -> None:
 
 
 def test_overview(tmp_path: Path) -> None:
-    listed = candidates(tmp_path, ("HPG", 71.5), ("FPT", 45), ("VCB", 40))
+    hpg, fpt, vcb = candidates(tmp_path, ("HPG", 71.5), ("FPT", 45), ("VCB", 40))
+    listed = [hpg, fpt.model_copy(update={"entry_setup": True}), vcb.model_copy(update={"entry_setup": False})]
     assert overview(DAY, listed, ANSWERS, MODELS).splitlines() == [
         "📊 Phiên 2026-11-10: 3 mã điểm ≥ 40, 4 decider",
         "",
-        "1. 🟢 HPG 71.5 · mua 3/4 (a/one 0.62, b/two 0.70, c/three 0.55)",
-        "2. 🟢 FPT 45.0 · mua 2/4, thiếu 1 (a/one 0.60, b/two 0.51)",
-        "3. VCB 40.0 · mua 0/4, thiếu 4",
+        "1. 🟢 HPG 🌲 71.5 · setup ? · mua 3/4 (a/one 0.62, b/two 0.70, c/three 0.55)",
+        "2. 🟢 FPT 🟡 45.0 · setup ✓ · mua 2/4, thiếu 1 (a/one 0.60, b/two 0.51)",
+        "3. VCB 🟡 40.0 · setup ✗ · mua 0/4, thiếu 4",
         "",
         "Số mã mua theo decider: a/one 2 · b/two 2 · c/three 1 · d/four 0",
         "🟢 = có decider báo mua (con số: xác suất mua).",
+        "Màu điểm: 🟣 ≥80 · 🌲 70–80 · 🟩 60–70 · 🟡 40–60 · 🔴 20–40 · 🔵 <20",
+        "setup ✓ = MACD ngày vừa cắt lên (≤ 2 phiên) và MACD tuần thấp, đang quay lên; ✗ = không; ? = chưa đủ dữ liệu.",
         "Chỉ để tham khảo, không phải khuyến nghị đầu tư.",
     ]
 
@@ -57,7 +60,7 @@ def test_one_buy_call_per_symbol_with_the_written_reason(tmp_path: Path) -> None
     texts = buy_calls(DAY, listed, ANSWERS, MODELS[:3], writer, "x/model")
     assert texts[0].splitlines() == [
         "🟢 MUA HPG · phiên 2026-11-10",
-        "Điểm 71.5 · 3/3 decider báo mua",
+        "Điểm 🌲 71.5 · setup ? · 3/3 decider báo mua",
         "a/one: mua 0.62",
         "b/two: mua 0.70",
         "c/three: mua 0.55",
