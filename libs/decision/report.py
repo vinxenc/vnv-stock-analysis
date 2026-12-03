@@ -11,6 +11,7 @@ from typing import NamedTuple
 from pydantic import field_validator
 
 from libs.analysis.models import Model
+from libs.analysis.summary import LEGEND, scored
 from libs.decision.candidates import MIN_SCORE, Candidate
 from libs.decision.llm import FIELDS
 from libs.decision.models import Verdict
@@ -21,6 +22,10 @@ from libs.logger import Logger, LogxideLogger
 WORKERS = 8  # buy-call texts written at once
 VERDICT = {Verdict.BUY: "mua", Verdict.SKIP: "bỏ"}
 FOOTER = "Chỉ để tham khảo, không phải khuyến nghị đầu tư."
+SETUP = {True: "setup ✓", False: "setup ✗", None: "setup ?"}  # Candidate.entry_setup; None: not known yet
+SETUP_LEGEND = (
+    "setup ✓ = MACD ngày vừa cắt lên (≤ 2 phiên) và MACD tuần thấp, đang quay lên; ✗ = không; ? = chưa đủ dữ liệu."
+)
 
 WRITER = f"""\
 You write the reason part of one message in Vietnamese, for a Telegram channel, about one stock listed in Vietnam \
@@ -78,12 +83,13 @@ def is_buy_call(answers: dict[str, Answer]) -> bool:
 
 def overview(session: dt.date, candidates: list[Candidate], answers: Answers, models: list[str]) -> str:
     """One line per candidate in the given order: its score, how many deciders answered buy and which ones, with their
-    probability of buy; 🟢 marks a buy call."""
+    probability of buy; 🟢 marks a buy call, the score carries its band and the line the entry setup."""
     lines = [f"📊 Phiên {session}: {len(candidates)} mã điểm ≥ {MIN_SCORE}, {len(models)} decider", ""]
     for rank, candidate in enumerate(candidates, 1):
         mine = answers.get(candidate.symbol, {})
         mark = "🟢 " if is_buy_call(mine) else ""
-        line = f"{rank}. {mark}{candidate.symbol} {candidate.score:.1f} · mua {buys(mine)}/{len(models)}"
+        line = f"{rank}. {mark}{candidate.symbol} {scored(candidate.score)} · {SETUP[candidate.entry_setup]}"
+        line += f" · mua {buys(mine)}/{len(models)}"
         if missing := len(models) - len(mine):
             line += f", thiếu {missing}"
         if buyers := [f"{model} {a.probability:.2f}" for model, a in sorted(mine.items()) if a.decision == Verdict.BUY]:
@@ -94,7 +100,7 @@ def overview(session: dt.date, candidates: list[Candidate], answers: Answers, mo
         for model, answer in answers.get(candidate.symbol, {}).items():
             counts[model] += answer.decision == Verdict.BUY
     lines += ["", "Số mã mua theo decider: " + " · ".join(f"{model} {n}" for model, n in counts.items())]
-    lines += ["🟢 = có decider báo mua (con số: xác suất mua).", FOOTER]
+    lines += ["🟢 = có decider báo mua (con số: xác suất mua).", LEGEND, SETUP_LEGEND, FOOTER]
     return "\n".join(lines)
 
 
@@ -115,7 +121,8 @@ def buy_calls(
     def message(candidate: Candidate) -> str:
         mine = answers.get(candidate.symbol, {})
         lines = [f"🟢 MUA {candidate.symbol} · phiên {session}"]
-        lines.append(f"Điểm {candidate.score:.1f} · {buys(mine)}/{len(models)} decider báo mua")
+        votes = f"{buys(mine)}/{len(models)} decider báo mua"
+        lines.append(f"Điểm {scored(candidate.score)} · {SETUP[candidate.entry_setup]} · {votes}")
         for name in models:
             answer = mine.get(name)
             lines.append(f"{name}: {VERDICT[answer.decision]} {answer.probability:.2f}" if answer else f"{name}: —")

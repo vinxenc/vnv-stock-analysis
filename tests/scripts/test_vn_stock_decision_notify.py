@@ -59,9 +59,9 @@ def test_sends_the_overview_then_each_buy_call_to_every_channel(decided: Path, e
     for channel in channels:
         overview, call, fpt = channel.sent
         assert overview.splitlines()[2:5] == [
-            "1. 🟢 HPG 71.5 · mua 2/2 (a/model 0.70, b/model 0.62)",
-            "2. 🟢 FPT 45.0 · mua 1/2 (a/model 0.56)",
-            "3. SSI 40.0 · mua 0/2, thiếu 2",
+            "1. 🟢 HPG 🌲 71.5 · setup ? · mua 2/2 (a/model 0.70, b/model 0.62)",
+            "2. 🟢 FPT 🟡 45.0 · setup ? · mua 1/2 (a/model 0.56)",
+            "3. SSI 🟡 40.0 · setup ? · mua 0/2, thiếu 2",
         ]
         assert call.startswith("🟢 MUA HPG · phiên 2026-11-10\n")
         assert "why HPG" in call

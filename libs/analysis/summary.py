@@ -1,6 +1,23 @@
-"""The ranked report as a markdown table (the GitHub job summary)."""
+"""The ranked report as a markdown table (the GitHub job summary), and the score's colour band shared by every
+report."""
 
 from libs.analysis.models import AnalysisReport, SymbolResult, Theme
+
+# Lower bound of each band, highest first, with its mark (user, 2026-11-30; Phase 6 step 4). The messages are plain
+# text, so a band is an emoji. No band uses 🟢, the buy-call mark; light and dark green are 🟩 and 🌲, which read
+# apart.
+BANDS = ((80, "🟣"), (70, "🌲"), (60, "🟩"), (40, "🟡"), (20, "🔴"), (float("-inf"), "🔵"))
+LEGEND = "Màu điểm: 🟣 ≥80 · 🌲 70–80 · 🟩 60–70 · 🟡 40–60 · 🔴 20–40 · 🔵 <20"
+
+
+def band(score: float) -> str:
+    """The mark of the band the score is in; a lower bound belongs to the band it starts."""
+    return next(mark for floor, mark in BANDS if score >= floor)
+
+
+def scored(score: float | None) -> str:
+    """The score with its band, as every report prints it."""
+    return "n/a" if score is None else f"{band(score)} {score:.1f}"
 
 
 def _title(theme: Theme) -> str:
@@ -8,8 +25,7 @@ def _title(theme: Theme) -> str:
 
 
 def _row(rank: int, result: SymbolResult) -> str:
-    score = "n/a" if result.score is None else f"{result.score:.1f}"
-    cells = [str(rank), result.symbol, score, f"{result.coverage:.0f}"]
+    cells = [str(rank), result.symbol, scored(result.score), f"{result.coverage:.0f}"]
     cells += [f"{result.themes[theme]:.1f}" for theme in Theme]
     cells.append(", ".join(flag.value for flag in result.flags))
     return "| " + " | ".join(cells) + " |"

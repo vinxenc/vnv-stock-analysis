@@ -1,6 +1,6 @@
 # Phase 6 — 20-session horizon: relative-strength label, MACD entry setup, weekly chart
 
-Status: **in progress** (planned 2026-11-30, user). Step 1 is built (2026-12-01); steps 2 and 3 are built together, one PR (user, 2026-12-02); step 5 is moved to [tech-debt.md](tech-debt.md). It replaces the 5-session question of every Phase 2 decider ([phase-2-llm-decision.md](phase-2-llm-decision.md)): the 5-session forward test is not kept (user, 2026-11-30). Its hypotheses are written down here **before** any test on unseen data, as Phase 3 did ([phase-3-logistic-regression-score.md](phase-3-logistic-regression-score.md)). Work through the checklist in order: one step = one PR.
+Status: **in progress** (planned 2026-11-30, user). Step 1 is built (2026-12-01); steps 2 and 3 are built together, one PR (user, 2026-12-02); step 4 is built (2026-12-03); step 5 is moved to [tech-debt.md](tech-debt.md). It replaces the 5-session question of every Phase 2 decider ([phase-2-llm-decision.md](phase-2-llm-decision.md)): the 5-session forward test is not kept (user, 2026-11-30). Its hypotheses are written down here **before** any test on unseen data, as Phase 3 did ([phase-3-logistic-regression-score.md](phase-3-logistic-regression-score.md)). Work through the checklist in order: one step = one PR.
 
 ## Why
 
@@ -76,8 +76,9 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
   - Built (2026-12-02): `HORIZON` and `TARGET` (`TARGET_FORECAST`) come from `outcome.py`; new `model_name`s `amazon/chronos-2-hit10_20`, `NX-AI/TiRex-2-hit10_20`, `NeoQuasar/Kronos-base-hit10_20`; the stored forecast is `quantiles_20` or `paths_20`. Kronos now samples 20 paths of 20 steps: 34 series of 260 bars (a day's candidates) took 1,150 s, 19 minutes, on a Mac with 2 threads (2026-12-02; the live test's 4 series: Kronos 121 s, Chronos-2 7.5 s, TiRex-2 4.6 s), so its job's timeout goes from 45 to 120 minutes (PR #50 review), still not measured on the runner. The notify job waits for it: the messages can come about an hour after the deciders start.
 
 ### 4. Message
-- [ ] The step-7 messages (the overview and each buy call) show `entry_setup` per symbol.
-- [ ] **Score colours** in every report (user, 2026-11-30), the same bands everywhere:
+- [x] The step-7 messages (the overview and each buy call) show `entry_setup` per symbol.
+  - Built (2026-12-03, `libs/decision/report.py`): `setup ✓`, `setup ✗`, or `setup ?` when it is None (not known yet), after the score; the overview's footer explains it.
+- [x] **Score colours** in every report (user, 2026-11-30), the same bands everywhere:
 
   | Score | Colour |
   |---|---|
@@ -89,6 +90,7 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
   | 80 and more | purple |
 
   One function maps a score to its band (a lower bound belongs to the band it starts). The messages are plain text, without colour, so they show the band as a coloured mark before the score; light and dark green need two marks that read apart (for example 🟢 and 🟩), and none may be 🟢 while step 7's overview uses it for a buy call: choose them here.
+  - Built (2026-12-03): `band()`, `BANDS` and `LEGEND` in `libs/analysis/summary.py`: 🔵 🔴 🟡 🟩 🌲 🟣, light green 🟩 and dark green 🌲 (not 🟢, the buy-call mark). "Every report" is the two messages and the job summary table of `vn_stock_analyze`, the human-facing ones; the research files are not reports for people. The overview's footer carries the legend.
 
 ### 5. Measure
 
