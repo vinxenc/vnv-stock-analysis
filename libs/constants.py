@@ -10,6 +10,8 @@ MIN_COVERAGE = 0.9  # share of the symbols a run must fetch (or that must have a
 
 # The screen and the history (scripts/vn_stock_screen.py, vn_stock_get_history.py), shared with the feature panel of
 # Phase 3 (libs/decision/panel.py), which replays them on past sessions. Rows, not calendar days (holidays).
-MIN_TURNOVER = 20_000_000  # thousand VND (prices are in thousand VND) = 20 billion VND per session
+MIN_TURNOVER = (
+    10_000_000  # thousand VND (prices are in thousand VND) = 10 billion VND per session (20 until 2026-12-03)
+)
 TURNOVER_SESSIONS = 20  # the screen's average; a symbol with fewer rows is averaged over the rows it has
 HISTORY_SESSIONS = 260  # rows each symbol is scored on: the scoring table's longest lookback is 250 (#17) + a buffer
