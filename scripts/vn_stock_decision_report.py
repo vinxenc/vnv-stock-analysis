@@ -30,12 +30,18 @@ SELECT date, symbol, model_name, decider, decision, probability, (input->>'promp
 FROM vn_stock_decisions
 """)
 # The equal-weight index's daily change: the mean one-day change of every stored symbol, within MAX_MOVE (beyond it
-# is an ex-rights date on adjusted prices).
+# is an ex-rights date on adjusted prices), and only from the session just before: a symbol that misses one has a
+# move of several sessions, which is no one-day change (PR #51 review).
 _CHANGES = text("""
-WITH changes AS (
-    SELECT date, close / lag(close) OVER (PARTITION BY symbol ORDER BY date) - 1 AS change FROM vn_stock_prices
+WITH sessions AS (
+    SELECT date, row_number() OVER (ORDER BY date) AS n FROM (SELECT DISTINCT date FROM vn_stock_prices) AS dates
+),
+changes AS (
+    SELECT date, n, lag(n) OVER (PARTITION BY symbol ORDER BY date) AS before,
+        close / lag(close) OVER (PARTITION BY symbol ORDER BY date) - 1 AS change
+    FROM vn_stock_prices JOIN sessions USING (date)
 )
-SELECT date, coalesce(avg(change) FILTER (WHERE abs(change) <= :max_move), 0) AS change
+SELECT date, coalesce(avg(change) FILTER (WHERE before = n - 1 AND abs(change) <= :max_move), 0) AS change
 FROM changes GROUP BY date ORDER BY date
 """)
 

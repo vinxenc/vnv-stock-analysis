@@ -182,6 +182,22 @@ def report(
     keys = sorted({a.key for a in answers})
     for key in keys:
         selections[f"buy: {key} (H4)"] = [item(a.session, a.hit) for a in answers if a.key == key and a.buy]
+    # The same rows for every decider (PR #51 review): a decider is due on a session between its first and last answer;
+    # a row counts when every decider due on its session answered it, so a failed or partial run changes no comparison.
+    span: dict[str, tuple[dt.date, dt.date]] = {}
+    answered: dict[tuple[dt.date, str], set[str]] = defaultdict(set)
+    for a in answers:
+        low, high = span.get(a.key, (a.session, a.session))
+        span[a.key] = (min(low, a.session), max(high, a.session))
+        answered[a.session, a.symbol].add(a.key)
+    common = {
+        row for row, mine in answered.items() if all(k in mine for k, (lo, hi) in span.items() if lo <= row[0] <= hi)
+    }
+    same = {"every candidate (H1)": [item(t, picked[t, s]) for t, s in common]}
+    for key in keys:
+        same[f"buy: {key} (H4)"] = [
+            item(a.session, a.hit) for a in answers if a.key == key and a.buy and (a.session, a.symbol) in common
+        ]
 
     lines = [
         "# Deciders on top20_20",
@@ -190,15 +206,15 @@ def report(
         f" period of {HORIZON} sessions, hit rate minus the sessions' base rate, averaged; t over the periods. Complete"
         " periods only: one counts once the outcome of its last session is known.",
         "",
-        "| Selection | Rows | Periods | Hit rate | Base rate | Excess | t | Excess, up | Excess, down |",
-        "|---|---|---|---|---|---|---|---|---|",
+        *_table(selections),
+        "",
+        "## On the same rows",
+        "",
+        f"{len(common)} candidate rows that every decider due on their session answered (one is due between its first"
+        " and its last answer): the deciders against each other and every candidate on one population.",
+        "",
+        *_table(same),
     ]
-    for name, items in selections.items():
-        whole = stat(items)
-        up, down = (stat([i for i in items if i.up is flag]) for flag in (True, False))
-        cells = [name, str(whole.rows), str(whole.periods), _pct(whole.rate), _pct(whole.base), _signed(whole.excess)]
-        cells += [_num(whole.t), f"{_signed(up.excess)} ({up.rows})", f"{_signed(down.excess)} ({down.rows})"]
-        lines.append("| " + " | ".join(cells) + " |")
     lines += ["", "## Calibration", "", "| Decider | Event | Rows | Brier | Bins (0.1 wide: rows, mean p, hit rate) |"]
     lines.append("|---|---|---|---|---|")
     for key in keys:
@@ -209,6 +225,20 @@ def report(
         shown = "; ".join(f"{n / BINS:.1f}: {rows}, {p:.2f}, {_pct(rate)}" for n, rows, p, rate in bins)
         lines.append(f"| {key} | {'hit10_20' if forecast else 'top20_20'} | {len(mine)} | {brier:.3f} | {shown} |")
     return "\n".join(lines) + "\n"
+
+
+def _table(selections: dict[str, list[Item]]) -> list[str]:
+    lines = [
+        "| Selection | Rows | Periods | Hit rate | Base rate | Excess | t | Excess, up | Excess, down |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for name, items in selections.items():
+        whole = stat(items)
+        up, down = (stat([i for i in items if i.up is flag]) for flag in (True, False))
+        cells = [name, str(whole.rows), str(whole.periods), _pct(whole.rate), _pct(whole.base), _signed(whole.excess)]
+        cells += [_num(whole.t), f"{_signed(up.excess)} ({up.rows})", f"{_signed(down.excess)} ({down.rows})"]
+        lines.append("| " + " | ".join(cells) + " |")
+    return lines
 
 
 def _pct(value: float | None) -> str:

@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import Engine, text
 
-from libs.decision.outcome import HORIZON
-from scripts.vn_stock_decision_report import main
+from libs.decision.outcome import HORIZON, MAX_MOVE
+from scripts.vn_stock_decision_report import _CHANGES, main
 from tests.libs.decision.test_outcome import FIRST, bars
 
 # 45 weekdays from 2026-09-07, none a public holiday: a decision on the first has a complete period
@@ -63,3 +63,11 @@ def test_writes_the_report_of_the_answers_to_the_20_session_question(decided: En
     assert not any("old/llm" in line for line in lines)
     assert len(S) >= 2 * HORIZON + 1
     assert logged == [f"3 answers to the 20-session question, 3 with an outcome: {out}"]
+
+
+def test_the_index_takes_a_change_only_from_the_session_just_before(engine: Engine) -> None:
+    bars(engine, "AAA", {S[0]: 10.0, S[1]: 10.1, S[2]: 10.2})  # +1%, then +0.99%
+    bars(engine, "GAP", {S[0]: 10.0, S[2]: 10.5})  # +5% over two sessions (it misses S[1]): not a one-day change
+    with engine.connect() as connection:
+        changes = dict(connection.execute(_CHANGES, {"max_move": MAX_MOVE}).all())
+    assert changes == {S[0]: 0, S[1]: pytest.approx(0.01), S[2]: pytest.approx(10.2 / 10.1 - 1)}

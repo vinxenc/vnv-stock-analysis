@@ -146,3 +146,17 @@ def test_a_period_counts_once_complete() -> None:
     lines = report(answers, universe, {}, sessions, {}, DAY).splitlines()
     assert "| buy: x (H4) | 1 | 1 | 0.0% | 0.0% | +0.0% | — | — (0) | — (0) |" in lines
     assert "is complete yet" in report(answers, universe, {}, sessions[: HORIZON * 2 - 1], {}, DAY)
+
+
+def test_the_deciders_are_also_compared_on_the_same_rows() -> None:
+    sessions = [DAY + dt.timedelta(days=n) for n in range(HORIZON * 2)]
+    universe = {(DAY, s): (s == "A", False) for s in "ABCDE"}
+    # X answered only A (a hit), Y only B (a miss): a partial run, so neither row is common
+    answers = [answer("A", "x", 0.6, True), answer("B", "y", 0.6, False), answer("C", "x", 0.6, False)]
+    answers.append(answer("C", "y", 0.6, False))
+    text = report(answers, universe, {}, sessions, {}, DAY)
+    same = text.split("## On the same rows")[1].split("## Calibration")[0].splitlines()
+    assert "1 candidate rows that every decider due on their session answered" in same[2]
+    assert "| every candidate (H1) | 1 | 1 | 0.0% | 20.0% | -20.0% | — | — (0) | — (0) |" in same
+    assert "| buy: x (H4) | 1 | 1 | 0.0% | 20.0% | -20.0% | — | — (0) | — (0) |" in same  # C only, not A
+    assert "| buy: x (H4) | 2 | 1 | 50.0% | 20.0% | +30.0% | — | — (0) | — (0) |" in text  # on all its rows

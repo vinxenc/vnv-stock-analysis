@@ -71,12 +71,12 @@ def test_screen_averages_the_last_20_sessions(engine: Engine) -> None:
         ("AAA", 10_000, 20_000, TODAY),  # 200 billion today, average = 10 billion: kept
         # BBB: a huge day older than 20 sessions does not count
         ("BBB", 20_000, 10_000_000, old),
-        *[("BBB", 10_000, 1_000, d) for d in days(20)],  # 10 billion on each of the last 20: kept
+        *[("BBB", 10_000, 900, d) for d in days(20)],  # 9 billion on each of the last 20: dropped, unless the old day
         # CCC: one big day (today) among 20 quiet ones: average 9.5 billion, dropped
         *[("CCC", 1, 1, d) for d in days(19, YESTERDAY)],
         ("CCC", 10_000, 19_000, TODAY),
     )
-    assert screen(engine, TODAY) == ["AAA", "BBB"]
+    assert screen(engine, TODAY) == ["AAA"]
 
 
 def test_screen_needs_a_row_today(engine: Engine) -> None:
