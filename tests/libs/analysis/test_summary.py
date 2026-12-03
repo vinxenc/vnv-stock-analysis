@@ -35,3 +35,9 @@ def test_no_band_uses_the_buy_call_mark_and_the_legend_shows_every_band() -> Non
     marks = [mark for _, mark in summary.BANDS]
     assert "🟢" not in marks and len(set(marks)) == len(marks)
     assert all(mark in summary.LEGEND for mark in marks)
+
+
+def test_the_mark_is_the_band_of_the_printed_score() -> None:
+    assert summary.scored(79.96) == "🟣 80.0"
+    assert summary.scored(59.94) == "🟡 59.9"
+    assert summary.scored(None) == "n/a"
