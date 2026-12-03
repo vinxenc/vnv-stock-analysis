@@ -16,8 +16,8 @@ def band(score: float) -> str:
 
 
 def scored(score: float | None) -> str:
-    """The score with its band, as every report prints it."""
-    return "n/a" if score is None else f"{band(score)} {score:.1f}"
+    """The score with its band, as every report prints it: the band of the printed number (79.96 prints 🟣 80.0)."""
+    return "n/a" if score is None else f"{band(round(score, 1))} {score:.1f}"
 
 
 def _title(theme: Theme) -> str:
