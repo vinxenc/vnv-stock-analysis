@@ -8,6 +8,7 @@ are public. The log shows counts only.
 Exit 0 = written, anything else = crash.
 """
 
+import datetime as dt
 import sys
 from pathlib import Path
 
@@ -66,7 +67,8 @@ def main(out: Path = OUT, engine: Engine | None = None, log: Logger = logger) ->
             setups.setdefault((row.date, row.symbol), Setup(row.score, row.entry_setup, row.setup))
     sessions = [day for day, _ in changes]
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(report(answers, universe, setups, sessions, regimes(changes)), encoding="utf-8")
+    anchor = min((row.date for row in asked), default=dt.date.min)  # no answer: the report says so before using it
+    out.write_text(report(answers, universe, setups, sessions, regimes(changes), anchor), encoding="utf-8")
     log.info("%d answers to the 20-session question, %d with an outcome: %s", len(asked), len(answers), out)
     return 0
 

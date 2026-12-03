@@ -75,7 +75,7 @@ def test_h3_is_the_daily_cross_with_the_weekly_histogram_above_0() -> None:
 
 
 def test_no_outcome_yet() -> None:
-    assert "No answer to the 20-session question has an outcome yet." in report([], {}, {}, [], {})
+    assert "No answer to the 20-session question has an outcome yet." in report([], {}, {}, [], {}, DAY)
 
 
 def answer(symbol: str, key: str, probability: float, hit: bool, *, session: dt.date = DAY, **kwargs: bool) -> Answer:
@@ -84,8 +84,8 @@ def answer(symbol: str, key: str, probability: float, hit: bool, *, session: dt.
 
 
 def test_report() -> None:
-    later = DAY + dt.timedelta(days=HORIZON * 2)  # two periods later
-    sessions = [DAY + dt.timedelta(days=n) for n in range(HORIZON * 2 + 1)]
+    later = DAY + dt.timedelta(days=HORIZON)  # the next period
+    sessions = [DAY + dt.timedelta(days=n) for n in range(HORIZON * 3)]  # both periods complete
     universe = {(t, s): (s in ("A", "F"), s == "A") for t in (DAY, later) for s in "ABCDEFGHIJ"}  # base rate 20%
     answers = [
         answer("A", "x/llm v4", 0.6, True),
@@ -98,7 +98,7 @@ def test_report() -> None:
         (DAY, "B"): Setup(45.0, False, {"sessions_since_macd_cross": 0, "macd_minus_signal": 0.1, "w_macd_hist": 1}),
         (later, "C"): Setup(None, None, {}),
     }
-    text = report(answers, universe, setups, sessions, {DAY: True, later: False})
+    text = report(answers, universe, setups, sessions, {DAY: True, later: False}, DAY)
     lines = text.splitlines()
     assert "3 candidate rows with an outcome, 2 sessions." in lines[2]
     assert "| every candidate (H1) | 3 | 2 | 33.3% | 20.0% | +5.0% | 0.20 | +30.0% (2) | -20.0% (1) |" in lines
@@ -112,3 +112,37 @@ def test_report() -> None:
     assert "| buy: y/fc-hit10_20 (H4) | 1 | 1 | 100.0% | 20.0% | +80.0% | — | +80.0% (1) | — (0) |" in lines
     assert any(line.startswith("| x/llm v4 | top20_20 | 3 |") for line in lines)
     assert "| y/fc-hit10_20 | hit10_20 | 1 | 0.250 | 0.5: 1, 0.50, 100.0% |" in lines  # scored on its own event
+
+
+def test_the_top_5_breaks_a_tie_by_symbol_never_by_the_outcome() -> None:
+    sessions = [DAY + dt.timedelta(days=n) for n in range(HORIZON * 2)]
+    universe = {(DAY, s): (s == "F", False) for s in "ABCDEF"}
+    answers = [answer(s, "x/llm v4", 0.1, s == "F") for s in "ABCDEF"]
+    setups = {(DAY, s): Setup(50.0, None, {}) for s in "ABCDEF"}  # one score: A to E, F (the hit) is sixth
+    lines = report(answers, universe, setups, sessions, {}, DAY).splitlines()
+    assert any(line.startswith("| top 5 by score | 5 | 1 | 0.0% |") for line in lines)
+
+
+def test_the_periods_start_at_the_anchor() -> None:
+    sessions = [DAY + dt.timedelta(days=n) for n in range(HORIZON * 3)]
+    late = sessions[HORIZON]  # the first labelled answer, one block after the anchor
+    lines = report([answer("A", "x", 0.6, True, session=late)], {(late, "A"): (True, False)}, {}, sessions, {}, DAY)
+    assert lines.splitlines()[2].startswith("1 candidate rows")
+    early = report(
+        [answer("A", "x", 0.6, True, session=late), answer("B", "x", 0.6, True, session=sessions[HORIZON - 1])],
+        {(late, "A"): (True, False), (sessions[HORIZON - 1], "B"): (True, False)},
+        {},
+        sessions,
+        {},
+        DAY,
+    )
+    assert "| buy: x (H4) | 2 | 2 |" in early  # sessions 19 and 20 fall in blocks 0 and 1 from the anchor
+
+
+def test_a_period_counts_once_complete() -> None:
+    sessions = [DAY + dt.timedelta(days=n) for n in range(HORIZON * 3 - 1)]  # block 1 lacks its last t+20
+    answers = [answer("A", "x", 0.6, False), answer("B", "x", 0.6, True, session=sessions[HORIZON])]
+    universe = {(DAY, "A"): (False, False), (sessions[HORIZON], "B"): (True, False)}
+    lines = report(answers, universe, {}, sessions, {}, DAY).splitlines()
+    assert "| buy: x (H4) | 1 | 1 | 0.0% | 0.0% | +0.0% | — | — (0) | — (0) |" in lines
+    assert "is complete yet" in report(answers, universe, {}, sessions[: HORIZON * 2 - 1], {}, DAY)

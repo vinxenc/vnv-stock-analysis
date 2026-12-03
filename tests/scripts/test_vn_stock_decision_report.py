@@ -1,11 +1,16 @@
+import datetime as dt
 import json
 from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, text
 
+from libs.decision.outcome import HORIZON
 from scripts.vn_stock_decision_report import main
-from tests.libs.decision.test_outcome import S, bars, stock
+from tests.libs.decision.test_outcome import FIRST, bars
+
+# 45 weekdays from 2026-09-07, none a public holiday: a decision on the first has a complete period
+S = [day for day in (FIRST + dt.timedelta(days=n) for n in range(70)) if day.weekday() < 5][:45]
 
 
 def answer(engine: Engine, symbol: str, model: str, decider: str, probability: float, extra: dict) -> None:
@@ -29,10 +34,10 @@ def answer(engine: Engine, symbol: str, model: str, decider: str, probability: f
 
 @pytest.fixture
 def decided(engine: Engine) -> Engine:
-    """A to F gain +1% to +6% over 20 sessions on S, real weekdays without a holiday: F alone is top20_20."""
+    """A to F gain 0.1% to 0.6% a session: F alone is top20_20, and hit10_20 (+12.7% in 20 sessions)."""
     bars(engine, "MARKET", dict.fromkeys(S, 10.0), volume=1)
     for n, symbol in enumerate("ABCDEF", start=1):
-        stock(engine, symbol, 10.0, 10.0 + n / 10)
+        bars(engine, symbol, {day: 10.0 * (1 + n / 1000) ** k for k, day in enumerate(S)})
     candidate = {"score": 55.0, "entry_setup": True, "setup": {}}
     answer(engine, "F", "x/llm", "llm", 0.6, {"prompt_version": 4, "candidate": candidate})
     answer(engine, "A", "x/llm", "llm", 0.2, {"prompt_version": 4, "candidate": {**candidate, "entry_setup": False}})
@@ -54,6 +59,7 @@ def test_writes_the_report_of_the_answers_to_the_20_session_question(decided: En
     assert "2 candidate rows with an outcome, 1 sessions." in lines[2]
     assert "| buy: x/llm v4 (H4) | 1 | 1 | 100.0% | 16.7% | +83.3% | — | — (0) | — (0) |" in lines  # base: 1 of 6
     assert "| entry_setup (H2) | 1 | 1 | 100.0% | 16.7% | +83.3% | — | — (0) | — (0) |" in lines
-    assert "| amazon/chronos-2-hit10_20 | hit10_20 | 1 | 0.250 | 0.5: 1, 0.50, 0.0% |" in lines  # +6% < +10%
+    assert "| amazon/chronos-2-hit10_20 | hit10_20 | 1 | 0.250 | 0.5: 1, 0.50, 100.0% |" in lines
     assert not any("old/llm" in line for line in lines)
+    assert len(S) >= 2 * HORIZON + 1
     assert logged == [f"3 answers to the 20-session question, 3 with an outcome: {out}"]

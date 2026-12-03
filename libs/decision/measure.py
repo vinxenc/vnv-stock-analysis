@@ -7,8 +7,9 @@
   frozen after REFRESH_SESSIONS, so a hit and its session's base rate always come from the same bars.
 - **Base rate**: the share of `top20_20` over the session's whole universe, computed, not taken as 20%.
 - **Period**: consecutive blocks of HORIZON stored sessions, counted from the first session decided on the 20-session
-  question, so a block never moves from one run to the next. The t-statistic is over the blocks: per block, the hit
-  rate of the selection minus the mean base rate of its rows' sessions.
+  question, so a block never moves from one run to the next; a block counts once the t+20 of its last session is
+  stored, so a short last block never weighs as much as a full one. The t-statistic is over the blocks: per block,
+  the hit rate of the selection minus the mean base rate of its rows' sessions.
 - **Regime**: up when the equal-weight index (the mean one-day change of every stored symbol within MAX_MOVE,
   compounded) is above its REGIME_SESSIONS-session average on t, from bars up to t only; None before that.
 """
@@ -138,9 +139,11 @@ def report(
     candidates: dict[tuple[dt.date, str], Setup],
     sessions: Sequence[dt.date],
     regime: dict[dt.date, bool | None],
+    anchor: dt.date,
 ) -> str:
     """The report in Markdown. `answers`: the labelled answers to the 20-session question; `sessions`: every stored
-    session, ascending."""
+    session, ascending; `anchor`: the first session decided on the 20-session question, where
+    the periods start, labelled or not, so a bar stored late never moves them."""
     if not answers:
         return "# Deciders on top20_20\n\nNo answer to the 20-session question has an outcome yet.\n"
     hits: dict[dt.date, list[bool]] = defaultdict(list)
@@ -148,19 +151,27 @@ def report(
         hits[t].append(hit)
     base = {t: fmean(values) for t, values in hits.items()}
     position = {day: n for n, day in enumerate(sessions)}
-    first = position[min(a.session for a in answers)]
+    first = position[anchor]
+    complete = (
+        len(sessions) - HORIZON - first
+    ) // HORIZON  # a block counts once the t+20 of its last session is stored
+    answers = [a for a in answers if (position[a.session] - first) // HORIZON < complete]
+    if not answers:
+        return f"# Deciders on top20_20\n\nNo period of {HORIZON} sessions with outcomes is complete yet.\n"
 
     def item(session: dt.date, hit: bool) -> Item:
         return Item((position[session] - first) // HORIZON, regime.get(session), base[session], hit)
 
     picked = {(a.session, a.symbol): a.hit for a in answers}  # every candidate decided, with its label
     selections: dict[str, list[Item]] = {"every candidate (H1)": [item(t, hit) for (t, _), hit in picked.items()]}
-    by_session: dict[dt.date, list[tuple[float, bool]]] = defaultdict(list)
+    by_session: dict[dt.date, list[tuple[float, str, bool]]] = defaultdict(list)
     for (t, symbol), hit in picked.items():
         if (known := candidates.get((t, symbol))) and known.score is not None:
-            by_session[t].append((known.score, hit))
+            by_session[t].append((known.score, symbol, hit))
     selections[f"top {TOP} by score"] = [
-        item(t, hit) for t, rows in by_session.items() for _, hit in sorted(rows, reverse=True)[:TOP]
+        item(t, hit)
+        for t, rows in by_session.items()
+        for _, _, hit in sorted(rows, key=lambda row: (-row[0], row[1]))[:TOP]  # never by the outcome
     ]
     setups = {key: c for key, c in candidates.items() if key in picked}
     selections["entry_setup (H2)"] = [item(t, picked[t, s]) for (t, s), c in setups.items() if c.entry_setup]
@@ -176,7 +187,8 @@ def report(
         "# Deciders on top20_20",
         "",
         f"{len(picked)} candidate rows with an outcome, {len({a.session for a in answers})} sessions. Excess: per"
-        f" period of {HORIZON} sessions, hit rate minus the sessions' base rate, averaged; t over the periods.",
+        f" period of {HORIZON} sessions, hit rate minus the sessions' base rate, averaged; t over the periods. Complete"
+        " periods only: one counts once the outcome of its last session is known.",
         "",
         "| Selection | Rows | Periods | Hit rate | Base rate | Excess | t | Excess, up | Excess, down |",
         "|---|---|---|---|---|---|---|---|---|",
