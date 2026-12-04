@@ -1,5 +1,5 @@
 """Drop the illiquid symbols: write the codes whose average turnover over their last 20 sessions up to the session
-screened is at least 10 billion VND per session.
+screened is at least 5 billion VND per session.
 
 Usage: DATABASE_URL=... uv run python -m scripts.vn_stock_screen [output_csv]
 Default: out/liquid_symbols.csv (a `code` column, same shape as data/hose_symbols.csv)

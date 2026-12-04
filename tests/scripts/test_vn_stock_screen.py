@@ -42,11 +42,11 @@ def history(engine: Engine) -> list[dt.date]:
 
 
 def test_screen_keeps_exactly_the_threshold_and_drops_below_and_halted(engine: Engine) -> None:
-    assert MIN_TURNOVER == 10_000_000
+    assert MIN_TURNOVER == 5_000_000
     store(
         engine,
-        ("AAA", 10_000, 1_000, TODAY),  # exactly 10 billion VND: kept
-        ("BBB", 10_000, 999, TODAY),  # just below
+        ("AAA", 10_000, 500, TODAY),  # exactly 5 billion VND: kept
+        ("BBB", 10_000, 499, TODAY),  # just below
         ("CCC", 50, 0, TODAY),  # halted
         ("DDD", 10, 3_000_000, TODAY),  # 30 billion VND: kept
     )
@@ -66,15 +66,15 @@ def test_screen_averages_the_last_20_sessions(engine: Engine) -> None:
     old = TODAY - dt.timedelta(days=30)
     store(
         engine,
-        # AAA: 19 quiet days + today 10 billion x 20 = average above the threshold, no matter how quiet the rest was
+        # AAA: 19 quiet days + today 5 billion x 20 = average above the threshold, no matter how quiet the rest was
         *[("AAA", 10_000, 0, d) for d in days(19, YESTERDAY)],
-        ("AAA", 10_000, 20_000, TODAY),  # 200 billion today, average = 10 billion: kept
+        ("AAA", 10_000, 10_000, TODAY),  # 100 billion today, average = 5 billion: kept
         # BBB: a huge day older than 20 sessions does not count
         ("BBB", 20_000, 10_000_000, old),
-        *[("BBB", 10_000, 900, d) for d in days(20)],  # 9 billion on each of the last 20: dropped, unless the old day
-        # CCC: one big day (today) among 20 quiet ones: average 9.5 billion, dropped
+        *[("BBB", 10_000, 450, d) for d in days(20)],  # 4.5 billion on each of the last 20: dropped, unless the old day
+        # CCC: one big day (today) among 20 quiet ones: average 4.75 billion, dropped
         *[("CCC", 1, 1, d) for d in days(19, YESTERDAY)],
-        ("CCC", 10_000, 19_000, TODAY),
+        ("CCC", 10_000, 9_500, TODAY),
     )
     assert screen(engine, TODAY) == ["AAA"]
 
@@ -178,7 +178,7 @@ def test_screen_a_past_session_ignores_the_newer_ones(engine: Engine) -> None:
     store(
         engine,
         ("AAA", 10, 3_000_000, YESTERDAY),
-        ("BBB", 10, 1_500_000, YESTERDAY),  # 15 billion, then ~0 on TODAY: average 7.5 billion
+        ("BBB", 10, 800_000, YESTERDAY),  # 8 billion, then ~0 on TODAY: average 4 billion
         ("AAA", 10, 3_000_000, TODAY),  # liquid on TODAY ...
         ("BBB", 1, 1, TODAY),  # ... and BBB is not
         ("AAA", 10, 0, later),  # the later session flips both
