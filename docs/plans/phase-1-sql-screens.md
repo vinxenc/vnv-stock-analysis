@@ -116,39 +116,46 @@ The score is a **screening score**, not a buy recommendation. Every number below
 
 ### Mechanics
 
-- 24 indicators in 6 themes; every indicator scores between 0 and its maximum (never negative); the maximums add up to exactly 100 (assert in code). A "risk" indicator earns points for *not* being overextended or volatile.
-- Default curve: a linear ramp, `points = max × clamp((x − lo) / (hi − lo), 0, 1)`, with a direction flag for "lower is better". Yes/no only where the concept is yes/no (#3, #21). Percentile rank is used only for comparing symbols (type R); everything else is an absolute threshold (type A).
+- 24 indicators in 6 themes (23 since 2026-12-03, ids 1 to 27 with gaps); every indicator scores between 0 and its maximum (never negative); the maximums add up to exactly 100 (assert in code). A "risk" indicator earns points for *not* being overextended or volatile.
+- Default curve: a linear ramp, `points = max × clamp((x − lo) / (hi − lo), 0, 1)`, with a direction flag for "lower is better". Yes/no only where the concept is yes/no (#3, #21; the oversold RSIs #8, #25, #26 since 2026-12-03). Percentile rank is used only for comparing symbols (type R); everything else is an absolute threshold (type A).
 - Rows are trading sessions, never calendar days. Prices are the adjusted prices stored in `prices`.
 
 ### Indicator table (total = 100)
 
+**Rewritten 2026-12-03 (user).** Dropped: #4 (SMA50 rising), #6 and #7 (20- and 60-session returns), #17 (close / 250-session high), and #8's 55–70 zone. Changed: #3 is `≥`; #8 is RSI(14) under 30; #12 is 12 points on the 10-session average; #16 looks at the previous 10 sessions; #24 is 5 points plus a 3-point volume bonus. New: #25 and #26 (weekly and monthly RSI under 30), #27 (the weekly close above the two weeks before, plus a weekly reversal candle). To keep 100: #2 5→3, #5 6→3, #9 4→2, #10 3→2, #13 7→4, #14 5→3, #15 5→3, #20 3→2. The history window went from 260 to 360 sessions for #26. Weeks and months are the completed ones (`features.completed`, Monday to Friday, holidays ignored).
+
 | Theme | # | Indicator | Scoring (placeholders) | Pts | Type | Min rows |
 |---|---|---|---|---|---|---|
-| **Trend (23)** | 1 | Close vs SMA20 | 0% → +3% above | 3 | A | 20 |
-| | 2 | Close vs SMA50 | 0% → +5% above | 5 | A | 50 |
-| | 3 | SMA20 > SMA50 | yes/no | 4 | A | 50 |
-| | 4 | SMA50 rising | SMA50 vs 10 sessions ago, 0% → +2% | 5 | A | 60 |
-| | 5 | Close vs SMA200 | 0% → +10% above | 6 | A | 200 |
-| **Momentum (20)** | 6 | 20-session return | percentile rank in the shortlist | 5 | R | 21 |
-| | 7 | 60-session return | percentile rank in the shortlist | 4 | R | 61 |
-| | 8 | RSI(14) in the 55–70 zone | 0 at ≤ 40 ramping to full at 55, full to 70, ramping to 0 at ≥ 85 | 2 | A | 45 |
-| | 9 | MACD histogram > 0 | PPO histogram, 0 → +0.5% | 4 | A | 70 |
-| | 10 | MACD histogram rising | change vs 3 sessions ago, 0 → +0.3% | 3 | A | 55 |
+| **Trend (13)** | 1 | Close vs SMA20 | 0% → +3% above | 3 | A | 20 |
+| | 2 | Close vs SMA50 | 0% → +5% above | 3 | A | 50 |
+| | 3 | SMA20 ≥ SMA50 | yes/no | 4 | A | 50 |
+| | 5 | Close vs SMA200 | 0% → +10% above | 3 | A | 200 |
+| **Momentum (22)** | 8 | Daily RSI(14) oversold | yes/no: RSI < 30 | 3 | A | 45 |
+| | 9 | MACD histogram > 0 | PPO histogram, 0 → +0.5% | 2 | A | 70 |
+| | 10 | MACD histogram rising | change vs 3 sessions ago, 0 → +0.3% | 2 | A | 55 |
 | | 11 | MACD fresh bullish cross | only while the histogram is > 0; full if crossed within 1 session, 0 after 6 | 2 | A | 70 |
-| **Money flow (25)** | 12 | Volume vs 20-session average, up days only (the output shows the real ratio as `volume_vs_average` and `up_day`) | 1× → 2× (0 on a down day) | 8 | A | 21 |
-| | 13 | Up-volume / down-volume over 20 sessions | 1× → 2×; full points when there was no down-volume | 7 | A | 21 |
-| | 14 | Turnover: 5-session average / 20-session average | 1× → 1.5× | 5 | A | 21 |
-| | 15 | Close location in the day's range | (close − low) / (high − low), 0.5 → 0.9; unavailable when high = low (locked at the ceiling or floor) | 5 | A | 1 |
-| **Position (12)** | 16 | Close / previous 20-session high | 0.93 → 1.0 | 2 | A | 21 |
-| | 17 | Close / 250-session high | 0.75 → 0.95 | 2 | A | 250 |
+| | 25 | Weekly RSI(14) oversold | yes/no: RSI of the completed weekly closes < 30; unavailable under 15 weeks | 5 | A | — |
+| | 26 | Monthly RSI(14) oversold | yes/no: RSI of the completed monthly closes < 30; unavailable under 15 months (about 330 sessions). Wilder's RSI on 15 to 17 months has not converged: a known limit | 8 | A | — |
+| **Money flow (22)** | 12 | Volume vs 10-session average, up days only (the output shows the real ratio as `volume_vs_average` and `up_day`) | 1× → 2× (0 on a down day) | 12 | A | 11 |
+| | 13 | Up-volume / down-volume over 20 sessions | 1× → 2×; full points when there was no down-volume | 4 | A | 21 |
+| | 14 | Turnover: 5-session average / 20-session average | 1× → 1.5× | 3 | A | 21 |
+| | 15 | Close location in the day's range | (close − low) / (high − low), 0.5 → 0.9; unavailable when high = low (locked at the ceiling or floor) | 3 | A | 1 |
+| **Position (24)** | 16 | Close / previous 10-session high | 0.93 → 1.0 | 2 | A | 11 |
 | | 18 | Higher lows | lowest low of the last 10 sessions vs the 10 before, 0% → +3% | 4 | A | 20 |
-| | 24 | Descending trendline breakout | see definitions | 4 | A | 70 |
-| **Risk (10)** | 19 | Not overextended | full at ≤ +8% above SMA20, 0 at ≥ +18% | 4 | A | 20 |
-| | 20 | Low volatility | std dev of daily returns over 20 sessions, lower is better, percentile rank | 3 | R | 21 |
+| | 24 | Descending trendline breakout | see definitions; 5 for the breakout, +3 when #12 earns ≥ 6 of its 12 points today (an up day at ≥ 1.5× its 10-session volume) | 8 | A | 70 |
+| | 27 | Weekly close above the two weeks before | the last completed week closes above the closes of the 2 weeks before it: 5; its weekly candle is also a bullish reversal pattern (#23's four, on the weekly bars): 5 more; unavailable under 3 weeks | 10 | A | — |
+| **Risk (9)** | 19 | Not overextended | full at ≤ +8% above SMA20, 0 at ≥ +18% | 4 | A | 20 |
+| | 20 | Low volatility | std dev of daily returns over 20 sessions, lower is better, percentile rank | 2 | R | 21 |
 | | 21 | No distribution day in the last 10 sessions | yes/no; a day with a drop ≥ 3% on volume ≥ 1.5× average voids it | 3 | A | 21 |
-| **Reversal (10), gated** | 22 | RSI bullish divergence | see definitions | 5 | A | 60 |
+| **Reversal (10)** (gated until 2026-12-03) | 22 | RSI bullish divergence | see definitions | 5 | A | 60 |
 | | 23 | Bullish reversal candle pattern | see definitions | 5 | A | 60 |
-| | | **Total** | 23 + 20 + 25 + 12 + 10 + 10 | **100** | | |
+| | | **Total** | 13 + 22 + 22 + 24 + 9 + 10 | **100** | | |
+
+<details><summary>The table before 2026-12-03</summary>
+
+Trend (23): #1 3, #2 5, #3 SMA20 > SMA50 4, #4 SMA50 vs 10 sessions ago 0% → +2% 5, #5 6. Momentum (20): #6 20-session return, percentile rank, 5; #7 60-session return, percentile rank, 4; #8 RSI(14) 0 at ≤ 40, full 55–70, 0 at ≥ 85, 2; #9 4; #10 3; #11 2. Money flow (25): #12 on the 20-session average 8; #13 7; #14 5; #15 5. Position (12): #16 previous 20-session high 2; #17 close / 250-session high 0.75 → 0.95, 2; #18 4; #24 4. Risk (10): #19 4, #20 3, #21 3. Reversal (10): #22 5, #23 5.
+
+</details>
 
 About three quarters of the points come from price (trend, momentum, position, risk) and a quarter from volume and money flow; for this profile that is intended, and the money-flow block is the independent check. "MACD line > 0" is deliberately absent: it equals EMA12 > EMA26, a faster version of #3.
 
@@ -163,8 +170,9 @@ About three quarters of the points come from price (trend, momentum, position, r
 - Take the two latest pivot lows L1 (older) and L2 (newer) within 40 sessions and at least 5 sessions apart.
 - Conditions: `close(L2)` at least 1% below `close(L1)`; `RSI(L2) > RSI(L1)`; `RSI(L1) ≤ 45`; now `close > close(L2)` and `RSI > RSI(L2)`.
 - Points = max × ramp of `RSI(L2) − RSI(L1)` over 0 → 8 × recency (full when L2 is within 10 sessions, falling linearly to 0 at 25 sessions).
-- Raw value in the output: the date and RSI of L1 and L2.
-- Option not in the table: the *hidden* bullish divergence (higher low in price, lower low in RSI) fits an uptrend better; the regular divergence mostly signals leaving a downtrend and will rarely fire under the uptrend gate. Count how often each fires once history exists.
+- **Memory of 3 weeks** (user, 2026-12-03): the conditions above are checked as of today and as of each of the 14 sessions before; the most recent session on which they held gives the points (its strength, as of that session). So a divergence keeps counting for 15 sessions even once the price has fallen back under L2 (CMG: seen from 2026-11-12 to 11-16, gone on 11-17 when the close fell under its low, about 10% lower by 11-26).
+- Raw value in the output: when it was seen (`seen_sessions_ago`), and the date (sessions ago, from today) and RSI of L1 and L2.
+- Option not in the table: the *hidden* bullish divergence (higher low in price, lower low in RSI) fits an uptrend better; the regular divergence mostly signals leaving a downtrend (it rarely fired under the uptrend gate, dropped on 2026-12-03). Count how often each fires once history exists.
 
 **Superseded (2026-11-10):** the implementation uses TA-Lib's own definitions of these four patterns (`Indicators.bullish_patterns`), not the gap-free ones below. TA-Lib's morning star and piercing line need a gap, so they will rarely fire on HOSE; the gap handling is fixed later in another pipeline. The weights, context, volume and recency rules below still apply.
 
@@ -173,7 +181,7 @@ About three quarters of the points come from price (trend, momentum, position, r
 - *Morning star (3 candles):* a long bearish body, then a small body (≤ 30% of the first body), then a bullish candle closing above the midpoint of the first body.
 - *Piercing line:* a long bearish body, then a bullish candle with `open ≤ previous close` closing above the midpoint of the previous body but below the previous open.
 - *Hammer:* lower shadow ≥ 2× the body, upper shadow ≤ 1× the body, body in the upper part of the range.
-- Context: the 5-session return before the pattern is ≤ −3%.
+- ~~Context: the 5-session return before the pattern is ≤ −3%.~~ Dropped (user, 2026-12-03): it threw away the patterns that come a few sessions after the low (CMG's engulfing of 2026-12-03, 5 sessions after its low, +1.8% over the 5 sessions before). The uptrend gate below is dropped the same day.
 - Only the strongest pattern counts: engulfing and morning star 1.0, piercing line 0.8, hammer 0.7. Multiply by 1.0 if the last candle's volume ≥ 1.2× the 20-session average, otherwise 0.6, and by recency (completed today 1.0, one session ago 0.6, two sessions ago 0.3). Points = 5 × all factors.
 - Raw value in the output: the pattern name and the date. Skip any candle with `high == low` (locked at the ceiling or floor).
 
@@ -222,7 +230,7 @@ Speed does not matter at this size (all are far below one second against a 20-mi
 |---|---|
 | Liquidity | Step 2 already dropped symbols below 20 billion VND turnover. |
 | Coverage | Compute a score only when the **available points ≥ 80**; show the coverage next to the score. Otherwise the symbol is `"insufficient data"` with no number, so a symbol with two days of data cannot reach 100 on a few cheap indicators. |
-| Uptrend (#22, #23) | Counted only when **SMA50 is not falling** (the raw value of #4 is ≥ 0), i.e. a pullback inside an uptrend. Gate closed: 0 points but the indicator is still *available*. Gate input missing (too few rows): the indicator is *unavailable*. Without this gate, reversal points reward falling symbols that the trend items score low, and the two cancel out. |
+| ~~Uptrend (#22, #23)~~ | **Dropped (user, 2026-12-03)**: #22 and #23 now count whatever SMA50 does, so a reversal at the end of a downtrend scores (CMG on 2026-12-03: an engulfing and a divergence seen 14 sessions before, SMA50 −6% over 10 sessions). Was: counted only when **SMA50 is not falling** (the raw value of #4 is ≥ 0), i.e. a pullback inside an uptrend; gate closed: 0 points, status `gate_closed` (kept in the output contract for older reports); the reason given then: without this gate, reversal points reward falling symbols that the trend items score low, and the two cancel out. |
 | Missing session | A symbol whose fetch failed on some day has a gap in the history, so N rows cover more than N sessions, and two ceiling days around the gap look like one +14.5% jump. Build the **market calendar** from the distinct dates in the history artifact; run the band check only between *adjacent market sessions*; any fixed-window indicator whose window contains a market session missing for that symbol is *unavailable*; EMA / Wilder-based ones simply continue across the gap (skipping one row costs little). |
 | Corporate action | A one-day change beyond the HOSE band (±7% to be verified; a symbol's first trading day after `listed_date` in `data/hose_symbols.csv` uses ±20%) marks the symbol "suspected corporate action". Any indicator whose window contains the jump is *unavailable*: fixed windows (SMAs, highs, returns, volume averages) exactly; EMA / Wilder-based ones (#8–#11, #22) are restarted from the first session after the jump and become available again once the rows since the jump reach their normal minimum rows, because their memory fades instead of ending; #23 when its 3 candles or its 5-session context contain it; #24 when its 60-session window contains it. A fake drop would otherwise look like a big bearish candle followed by a "reversal". A jump within the last 20 sessions removes most indicators, so the symbol becomes `"insufficient data"` until the history is refreshed. |
 

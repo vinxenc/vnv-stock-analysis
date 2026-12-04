@@ -33,8 +33,8 @@ def symbols(data: DecisionInput) -> list[str]:
 
 def test_keeps_the_symbols_from_the_minimum_score_up_in_the_reports_order(tmp_path: Path) -> None:
     """Exactly the minimum is in, just under it is out, and so is a symbol without a score (insufficient data)."""
-    assert MIN_SCORE == 40
-    rows = [("FPT", 85), ("HPG", MIN_SCORE), ("AAM", 39.9), ("VCB", None), ("SSI", 61.5)]
+    assert MIN_SCORE == 30
+    rows = [("FPT", 85), ("HPG", MIN_SCORE), ("AAM", 29.9), ("VCB", None), ("SSI", 61.5)]
     for code, _ in rows:
         write_history(tmp_path, code)
     data = build_input(report(*(result(code, score) for code, score in rows)), tmp_path)
@@ -242,7 +242,8 @@ def test_a_candidate_carries_its_weeks_setup_and_scores(tmp_path: Path) -> None:
     write_history(tmp_path, "FPT", count=300)
     scores = {"HPG": [40.0 + n for n in range(20)]}  # the last, 59, replayed: the report's 70 replaces it
     hpg, fpt = build_input(report(result("HPG", 70), result("FPT", 60)), tmp_path, scores).symbols
-    # the last 260 rows only, one a calendar day here: 37 weeks less the first, cut mid-week (260 sessions hold 52)
+    # the last 260 rows only (SETUP_SESSIONS), one a calendar day here: 37 weeks less the first, cut mid-week (260
+    # sessions hold 52)
     assert len(hpg.weekly_bars) == 36 <= WEEKS
     assert hpg.weekly_bars[-1].date < DAY  # DAY is a Tuesday: its week is not completed
     assert set(hpg.setup) == set(SETUP)

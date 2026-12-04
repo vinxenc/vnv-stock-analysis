@@ -5,7 +5,7 @@ history of the same run and the score history replayed from the stored prices (`
 JSON file, and the decide and notify jobs read it back.
 
 The entry setup of Phase 6 step 2 (docs/plans/phase-6-20-session-horizon.md) is computed here, on the last
-`HISTORY_SESSIONS` bars up to the session, for the candidates and for the panel alike: MACD and RSI are recursive, so
+`SETUP_SESSIONS` bars up to the session, for the candidates and for the panel alike: MACD and RSI are recursive, so
 another window would give other values.
 """
 
@@ -17,11 +17,15 @@ from typing import Literal, Protocol
 
 from libs.analysis.features import mean
 from libs.analysis.models import AnalysisReport, Model, SymbolResult
-from libs.constants import HISTORY_SESSIONS
 from libs.indicators import Indicators, TalibIndicators
 
-MIN_SCORE = 40  # a symbol is a candidate from this score (inclusive) up; the same for the three deciders
+# a symbol is a candidate from this score (inclusive) up, the same for every decider: 40 until the scoring table of
+# 2026-12-03, whose score gives about half to a fifth of the candidates at 40 (user, 2026-12-04)
+MIN_SCORE = 30
 BARS = 60  # the last sessions of price history given to a decider with each symbol
+# The setup's window and the weekly bars' source: the 260 of `HISTORY_SESSIONS` until 2026-12-03, kept when the
+# history grew to 360 for the monthly RSI of the score, so the setup's values did not move
+SETUP_SESSIONS = 260
 WEEKS = 52  # the last completed weeks given beside them (260 sessions hold about 52)
 # The daily MACD crossed above its signal on t, t-1 or t-2: the exploration's "within 2 sessions" (plan, "Decisions"),
 # whose 4.6 daily crosses a session this count reproduces (`< 2` gives 3.1)
@@ -150,8 +154,9 @@ def weekly_bars(daily: Sequence[Ohlcv], is_working_day: WorkingDay = weekday) ->
 def setup_inputs(
     daily: Sequence[Ohlcv], engine: Indicators, is_working_day: WorkingDay = weekday
 ) -> dict[str, float | None]:
-    """The SETUP values on the window `daily` (the last HISTORY_SESSIONS bars up to t): MACD (12, 26, 9) values as a
-    fraction of the close, so they compare across symbols; a value is None until its window is full."""
+    """The SETUP values on the last SETUP_SESSIONS bars of `daily` (up to t): MACD (12, 26, 9) values as a fraction
+    of the close, so they compare across symbols; a value is None until its window is full."""
+    daily = daily[-SETUP_SESSIONS:]
     out: dict[str, float | None] = dict.fromkeys(SETUP)
     closes = [bar.close for bar in daily]
     line, signal, _ = engine.macd(closes)
@@ -226,7 +231,7 @@ def build_input(
 ) -> DecisionInput:
     """The symbols of `report` scored `min_score` or more, in the report's order, each with its last `bars` bars up to
     the session (`report.as_of`), never after, its last WEEKS completed weeks and its setup (both from the last
-    HISTORY_SESSIONS bars), and its score history from `scores` (symbol -> SCORE_SESSIONS scores, the last on the
+    SETUP_SESSIONS bars), and its score history from `scores` (symbol -> SCORE_SESSIONS scores, the last on the
     session; a symbol missing from it has none known), whose last one is replaced by the report's own score, the one
     the candidate shows. A symbol without a score (insufficient data) is never a candidate. Every candidate must have
     its history file: the analysis was computed from the same directory."""
@@ -236,7 +241,7 @@ def build_input(
         if result.score is None or result.score < min_score:
             continue
         history = [bar for bar in read_bars(history_dir / f"{result.symbol}.json") if bar.date <= report.as_of]
-        window = history[-HISTORY_SESSIONS:]
+        window = history[-SETUP_SESSIONS:]
         setup = setup_inputs(window, engine, is_working_day)
         known = (scores or {}).get(result.symbol, [None] * SCORE_SESSIONS)
         history_scores = [*known[:-1], result.score]

@@ -37,7 +37,7 @@ def store(engine: Engine, symbol: str, count: int, end: dt.date = END) -> None:
 
 
 def test_get_history_keeps_the_last_sessions_in_ascending_date_order(engine: Engine) -> None:
-    assert SESSIONS == 260
+    assert SESSIONS == 360  # 260 until the scoring table of 2026-12-03 (#26 needs about 330)
     store(engine, "AAA", SESSIONS + 5)
     store(engine, "BBB", 3)  # another symbol: never mixed in
     with Session(engine) as session:

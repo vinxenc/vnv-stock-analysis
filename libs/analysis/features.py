@@ -7,7 +7,8 @@ as its second parameter and never imports a library; the others only look at the
 plan's minimum-rows column: "N + 1 rows" means N sessions before today, or N one-day changes.
 """
 
-from collections.abc import Callable
+import datetime as dt
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
 
 from libs.db.models import Price
@@ -41,6 +42,7 @@ class Candles:
     low: list[float]
     close: list[float]
     volume: list[float]
+    dates: list[dt.date] = field(default_factory=list)  # empty: the weekly and monthly features cannot be computed
 
     @classmethod
     def from_prices(cls, rows: list[Price]) -> "Candles":
@@ -50,6 +52,7 @@ class Candles:
             [row.low for row in rows],
             [row.close for row in rows],
             [float(row.volume) for row in rows],
+            [row.date for row in rows],
         )
 
     def __len__(self) -> int:
@@ -60,11 +63,56 @@ def mean(values: list[float]) -> float:
     return sum(values) / len(values)
 
 
+Period = Callable[[dt.date], Hashable]  # a day -> the key of its week or month
+
+
+def week(day: dt.date) -> Hashable:
+    return day.isocalendar()[:2]
+
+
+def month(day: dt.date) -> Hashable:
+    return day.year, day.month
+
+
+def _weekday_beside(day: dt.date, step: int, period: Period) -> bool:
+    """Whether `day`'s period has a weekday (Monday to Friday) after it (`step` 1) or before it (`step` -1)."""
+    key = period(day)
+    day += dt.timedelta(days=step)
+    while period(day) == key:
+        if day.weekday() < 5:
+            return True
+        day += dt.timedelta(days=step)
+    return False
+
+
+def completed(candles: Candles, period: Period) -> Candles:
+    """The whole weeks or months of the candles, each dated by its last session. The period of the last row (today) is
+    left out while a weekday of it is still to come, the first one while a weekday of it came before the first row.
+    The calendar is Monday to Friday: a holiday Friday leaves its Thursday's week open until the next week starts
+    (`candidates.weekly_bars` uses the market's calendar instead)."""
+    groups: dict[Hashable, list[int]] = {}
+    for index, day in enumerate(candles.dates):
+        groups.setdefault(period(day), []).append(index)
+    if candles.dates and _weekday_beside(candles.dates[-1], 1, period):
+        groups.pop(period(candles.dates[-1]))
+    if candles.dates and _weekday_beside(candles.dates[0], -1, period):
+        groups.pop(period(candles.dates[0]), None)
+    rows = list(groups.values())
+    return Candles(
+        [candles.open[group[0]] for group in rows],
+        [max(candles.high[index] for index in group) for group in rows],
+        [min(candles.low[index] for index in group) for group in rows],
+        [candles.close[group[-1]] for group in rows],
+        [sum(candles.volume[index] for index in group) for group in rows],
+        [candles.dates[group[-1]] for group in rows],
+    )
+
+
 def _is_up(candles: Candles, index: int) -> bool:
     return candles.close[index] > candles.close[index - 1]
 
 
-# Trend (#1-#5)
+# Trend (#1-#5; #4 was dropped on 2026-12-03)
 
 
 def close_vs_sma(candles: Candles, engine: Indicators, window: int) -> float | None:
@@ -74,32 +122,28 @@ def close_vs_sma(candles: Candles, engine: Indicators, window: int) -> float | N
 
 
 def sma_short_above_long(candles: Candles, engine: Indicators, short: int = 20, long: int = 50) -> float | None:
-    """#3: 1.0 when SMA20 > SMA50, else 0.0."""
+    """#3: 1.0 when SMA20 >= SMA50, else 0.0."""
     short_average = engine.sma(candles.close, short)[-1]
     long_average = engine.sma(candles.close, long)[-1]
     if short_average is None or long_average is None:
         return None
-    return float(short_average > long_average)
+    return float(short_average >= long_average)
 
 
-def sma_change(candles: Candles, engine: Indicators, window: int = 50, lag: int = 10) -> float | None:
-    """#4: SMA(window) today / SMA(window) `lag` sessions ago - 1."""
-    averages = engine.sma(candles.close, window)
-    now, before = averages[-1], averages[-1 - lag]
-    return None if now is None or before is None else now / before - 1
-
-
-# Momentum (#6-#11)
-
-
-def period_return(candles: Candles, sessions: int) -> float:
-    """#6, #7: close today / close `sessions` rows ago - 1 (ranked across the shortlist, see scoring)."""
-    return candles.close[-1] / candles.close[-1 - sessions] - 1
+# Momentum (#8-#11, #25, #26; #6 and #7 were dropped on 2026-12-03)
 
 
 def rsi_value(candles: Candles, engine: Indicators, window: int = 14) -> float | None:
     """#8: Wilder RSI of today."""
     return engine.rsi(candles.close, window)[-1]
+
+
+def period_rsi(candles: Candles, engine: Indicators, period: Period, window: int = 14) -> float | None:
+    """#25, #26: Wilder RSI of the last completed week or month (`completed`); None with too few of them."""
+    if not candles.dates:
+        return None
+    closes = completed(candles, period).close
+    return engine.rsi(closes, window)[-1] if len(closes) > window else None
 
 
 def ppo_histogram_now(candles: Candles, engine: Indicators) -> float | None:
@@ -126,7 +170,7 @@ def ppo_cross_age(candles: Candles, engine: Indicators) -> float:
 # Money flow (#12-#15)
 
 
-def up_day_volume_ratio(candles: Candles, window: int = 20) -> Detection | None:
+def up_day_volume_ratio(candles: Candles, window: int = 10) -> Detection | None:
     """#12: today's volume / average volume of the `window` sessions before today, which counts only on an up day: the
     strength is that ratio, or 0 when today is not an up day. The output shows the real ratio (`volume_vs_average`)
     and `up_day` instead of the strength, so a 0 is never read as "no volume"."""
@@ -161,17 +205,12 @@ def close_location(candles: Candles) -> float | None:
     return None if span == 0 else (candles.close[-1] - candles.low[-1]) / span
 
 
-# Position (#16-#18)
+# Position (#16, #18; #17 was dropped on 2026-12-03)
 
 
-def close_vs_prior_high(candles: Candles, window: int = 20) -> float:
+def close_vs_prior_high(candles: Candles, window: int = 10) -> float:
     """#16: close / highest high of the `window` sessions before today."""
     return candles.close[-1] / max(candles.high[-1 - window : -1])
-
-
-def close_vs_high(candles: Candles, window: int = 250) -> float:
-    """#17: close / highest high of the last `window` sessions (today included)."""
-    return candles.close[-1] / max(candles.high[-window:])
 
 
 def higher_lows(candles: Candles, window: int = 10) -> float:

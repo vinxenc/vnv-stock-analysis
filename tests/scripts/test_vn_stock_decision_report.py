@@ -54,7 +54,7 @@ def test_writes_the_report_of_the_answers_to_the_20_session_question(decided: En
         def info(self, msg: str, *args: object) -> None:
             logged.append(msg % args)
 
-    assert main(out, decided, Log()) == 0
+    assert main(out, decided, Log(), start=S[0]) == 0
     lines = out.read_text(encoding="utf-8").splitlines()
     assert "2 candidate rows with an outcome, 1 sessions." in lines[2]
     assert "| buy: x/llm v4 (H4) | 1 | 1 | 100.0% | 16.7% | +83.3% | — | — (0) | — (0) |" in lines  # base: 1 of 6
@@ -63,6 +63,8 @@ def test_writes_the_report_of_the_answers_to_the_20_session_question(decided: En
     assert not any("old/llm" in line for line in lines)
     assert len(S) >= 2 * HORIZON + 1
     assert logged == [f"3 answers to the 20-session question, 3 with an outcome: {out}"]
+    assert main(out, decided, Log()) == 0  # from FORWARD_START (2026-12-04): the September answers are left out
+    assert logged[-1] == f"0 answers to the 20-session question, 0 with an outcome: {out}"
 
 
 def test_the_index_takes_a_change_only_from_the_session_just_before(engine: Engine) -> None:

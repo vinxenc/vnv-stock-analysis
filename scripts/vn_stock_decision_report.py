@@ -21,13 +21,16 @@ from libs.logger import Logger, LogxideLogger
 from scripts.vn_holiday import off_reason
 
 OUT = Path("out/vn_stock_decision_report.md")
+# The forward test of H1 to H4 restarted on the score of 2026-12-03 and `MIN_SCORE` 30 (user, 2026-12-04): an answer
+# before this session is to the old candidates, and is left out
+FORWARD_START = dt.date(2026, 12, 4)
 logger = LogxideLogger("vn_stock_decision_report")
 
 _ANSWERS = text("""
 SELECT date, symbol, model_name, decider, decision, probability, (input->>'prompt_version')::int AS prompt_version,
     input->'candidate'->'score' AS score, input->'candidate'->'entry_setup' AS entry_setup,
     input->'candidate'->'setup' AS setup
-FROM vn_stock_decisions
+FROM vn_stock_decisions WHERE date >= :start
 """)
 # The equal-weight index's daily change: the mean one-day change of every stored symbol, within MAX_MOVE (beyond it
 # is an ex-rights date on adjusted prices), and only from the session just before: a symbol that misses one has a
@@ -46,11 +49,11 @@ FROM changes GROUP BY date ORDER BY date
 """)
 
 
-def main(out: Path = OUT, engine: Engine | None = None, log: Logger = logger) -> int:
-    """Write the report. Returns the exit code."""
+def main(out: Path = OUT, engine: Engine | None = None, log: Logger = logger, start: dt.date = FORWARD_START) -> int:
+    """Write the report of the answers from `start` on. Returns the exit code."""
     with (engine or connect()).connect() as connection:
         universe = universe_labels(connection, lambda day: off_reason(day) is None)
-        rows = connection.execute(_ANSWERS).all()
+        rows = connection.execute(_ANSWERS, {"start": start}).all()
         changes = [(day, float(change)) for day, change in connection.execute(_CHANGES, {"max_move": MAX_MOVE})]
     asked = [row for row in rows if asks_top20_20(row.decider, row.model_name, row.prompt_version)]
     answers = [

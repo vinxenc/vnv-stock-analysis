@@ -51,4 +51,4 @@ def test_score_range() -> None:
 
 def test_indicator_id_range() -> None:
     with pytest.raises(ValidationError):
-        IndicatorResult(id=25, theme=Theme.TREND, status=IndicatorStatus.SCORED, points=0, max_points=3)
+        IndicatorResult(id=28, theme=Theme.TREND, status=IndicatorStatus.SCORED, points=0, max_points=3)

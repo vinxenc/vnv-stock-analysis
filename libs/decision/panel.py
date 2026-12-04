@@ -5,8 +5,8 @@ previous stored session's symbols with a bar on t): the screen's universe (`MIN_
 rows, a traded bar on t), then the scoring of `libs/analysis` on each symbol's last `HISTORY_SESSIONS` bars up to t,
 the same window `vn_stock_get_history` gives the live run (RSI and PPO are recursive, so a longer window would change
 them).
-One row per (date, symbol): the 21 raw inputs, step 4's 14 inputs from the bars (`EXTRA`), Phase 6's entry setup
-(`SETUP`: 8 values and the `entry_setup` flag as 0 or 1, `libs/decision/candidates.py`), the 0-100 `score` and the
+One row per (date, symbol): the 21 raw inputs (`INPUTS`), step 4's 14 inputs from the bars (`EXTRA`), Phase 6's entry
+setup (`SETUP`: 8 values and the `entry_setup` flag as 0 or 1, `libs/decision/candidates.py`), the 0-100 `score` and the
 forward labels of `libs/decision/outcome.py`.
 Main dependencies only (CI's test job installs only `dev`): plain dicts, no pandas.
 """
@@ -31,9 +31,13 @@ from libs.decision import candidates
 from libs.decision.outcome import MAX_MOVE, outcome, rank
 from libs.indicators import Indicators
 
-DROPPED = (5, 17, 19)  # Option B: #5 and #17 need 200 and 250 rows; #19 is #1's raw value again
+# Option B: #5 needs 200 rows (#17, 250 rows, was dropped from the table on 2026-12-03); #19 is #1's raw value again.
+# #26 (monthly RSI, about 330 rows) is kept (user, 2026-12-03): prod stores prices from 2019, so it is known on the
+# panel's rows
+DROPPED = (5, 19)
 INPUTS = {indicator.id: indicator.raw_name for indicator in scoring.INDICATORS if indicator.id not in DROPPED}
-# Step 4's inputs, straight from the bars (definitions in the plan, step 4); INPUTS stays the 21 of step 3
+# Step 4's inputs, straight from the bars (definitions in the plan, step 4). INPUTS was the 21 of step 3 until the
+# table of 2026-12-03, which made it 21 (#4, #6, #7 out; #25, #26, #27 in)
 EXTRA = (
     "return_1",
     "return_5",
@@ -104,8 +108,9 @@ def replay(prices: Prices, dates: dict[str, list[dt.date]], t: dt.date, engine: 
 
 
 def _input(raw: scoring.Raw, name: str) -> float | None:
-    """The raw value as a number. A shape (#22-#24) gives its strength even when the uptrend gate blocks its points;
-    #12 gives the real volume ratio (its detail of that name), not the strength gated on up days."""
+    """The raw value as a number. A shape (#22-#24) gives its strength (it was the input even while the uptrend gate,
+    dropped on 2026-12-03, blocked the points of #22 and #23); #12 gives the real volume ratio (its detail of that
+    name), not the strength gated on up days."""
     return float(raw.details.get(name, raw.strength)) if isinstance(raw, Detection) else raw  # type: ignore[arg-type]
 
 

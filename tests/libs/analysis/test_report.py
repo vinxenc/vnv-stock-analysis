@@ -29,7 +29,8 @@ def test_rank_by_score_then_turnover_with_unscored_symbols_last() -> None:
 
 
 def test_build_report_scores_ranks_and_counts() -> None:
-    history = {"SHORT": make_rows("SHORT", 30), "UP": make_rows("UP", 260), "ONE": make_rows("ONE", 1)}
+    # UP: 480 calendar days, enough completed months for #26 (one row a day, weekends too)
+    history = {"SHORT": make_rows("SHORT", 30), "UP": make_rows("UP", 480), "ONE": make_rows("ONE", 1)}
     listed = {"UP": OLD, "SHORT": dt.date(2026, 10, 1), "ONE": OLD, "NOT_SHORTLISTED": OLD}
     report = build_report(history, listed, TalibIndicators())
 
@@ -44,7 +45,7 @@ def test_build_report_scores_ranks_and_counts() -> None:
     assert up.score == pytest.approx(sum(indicator.points for indicator in up.indicators), abs=0.01)
     assert up.score == pytest.approx(sum(up.themes.values()), abs=0.03)
     assert set(up.themes) == set(Theme)
-    assert len(up.indicators) == 24
+    assert len(up.indicators) == 23
     # turnover = average close x volume of the last 20 sessions
     rows = history["UP"][-20:]
     assert up.turnover == pytest.approx(sum(row.close * row.volume for row in rows) / 20)

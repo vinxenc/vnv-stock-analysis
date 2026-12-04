@@ -22,7 +22,7 @@ def setup(tmp_path: Path, analysis: AnalysisReport) -> tuple[Path, Path, Path]:
 
 def test_writes_the_candidates_of_the_reports_session(tmp_path: Path, engine: Engine) -> None:
     """No stored price: the score history is unknown (`panel.score_history` is tested on stored prices)."""
-    analysis_json, history, output = setup(tmp_path, report(result("HPG", 71.5), result("AAM", 39.9)))
+    analysis_json, history, output = setup(tmp_path, report(result("HPG", 71.5), result("AAM", 29.9)))
     assert main(analysis_json, history, output, engine) == 0
     data = read_input(output)
     assert data.session == DAY
@@ -58,5 +58,5 @@ def test_the_job_summary_shows_counts_only(tmp_path: Path, monkeypatch: pytest.M
     analysis_json, history, output = setup(tmp_path, report(result("HPG", 71.5), result("AAM", 12)))
     main(analysis_json, history, output, engine)
     text = summary.read_text(encoding="utf-8")
-    assert "1 of 2 scored symbols at 40 or more" in text
+    assert "1 of 2 scored symbols at 30 or more" in text
     assert "HPG" not in text

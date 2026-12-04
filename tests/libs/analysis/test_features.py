@@ -1,11 +1,14 @@
 """One hand-computed series per feature. Expected values are worked out by hand, never taken from TA-Lib."""
 
+import datetime as dt
+
 import pytest
 
 from libs.analysis import features
 from libs.analysis.features import Candles, Detection
 from libs.db.models import Price
 from libs.indicators import TalibIndicators
+from tests.libs.analysis.fakes import StubIndicators
 
 ENGINE = TalibIndicators()
 
@@ -26,7 +29,47 @@ def test_candles_from_prices_turns_volume_into_float() -> None:
     result = Candles.from_prices([row])
     assert (result.open, result.high, result.low, result.close, result.volume) == ([1], [3], [1], [2], [7.0])
     assert isinstance(result.volume[0], float)
+    assert result.dates == [dt.date(2026, 11, 10)]
     assert len(result) == 1
+
+
+def dated(first: dt.date, last: dt.date) -> Candles:
+    """A bar per weekday from `first` to `last`; bar i: open i, high i + 10, low i - 10, close i + 0.5, volume 1."""
+    days = [first + dt.timedelta(days=step) for step in range((last - first).days + 1)]
+    days = [day for day in days if day.weekday() < 5]
+    values = [float(index) for index in range(len(days))]
+    return Candles(
+        values, [v + 10 for v in values], [v - 10 for v in values], [v + 0.5 for v in values], [1.0] * len(days), days
+    )
+
+
+def test_completed_weeks_drop_the_open_week_and_a_cut_first_week() -> None:
+    # Mon 2026-11-02 to Wed 11-18: two whole weeks; the week of 11-18 still has Thursday and Friday to come
+    weeks = features.completed(dated(dt.date(2026, 11, 2), dt.date(2026, 11, 18)), features.week)
+    assert weeks.dates == [dt.date(2026, 11, 6), dt.date(2026, 11, 13)]
+    assert weeks.open == [0.0, 5.0] and weeks.close == [4.5, 9.5]  # the first open, the last close
+    assert weeks.high == [14.0, 19.0] and weeks.low == [-10.0, -5.0] and weeks.volume == [5.0, 5.0]
+    # starting on a Wednesday cuts the first week, which is left out; ending on a Friday completes the last one
+    cut = features.completed(dated(dt.date(2026, 11, 4), dt.date(2026, 11, 20)), features.week)
+    assert cut.dates == [dt.date(2026, 11, 13), dt.date(2026, 11, 20)]
+
+
+def test_completed_months() -> None:
+    # 2026-09-01 (Tuesday, the first weekday) to Mon 11-30 (the last weekday of November): three whole months
+    months = features.completed(dated(dt.date(2026, 9, 1), dt.date(2026, 11, 30)), features.month)
+    assert months.dates == [dt.date(2026, 9, 30), dt.date(2026, 10, 30), dt.date(2026, 11, 30)]
+    open_month = features.completed(dated(dt.date(2026, 9, 1), dt.date(2026, 11, 27)), features.month)
+    assert open_month.dates == [dt.date(2026, 9, 30), dt.date(2026, 10, 30)]  # Monday 11-30 is still to come
+    assert features.completed(candles([1.0, 2.0]), features.week) == Candles([], [], [], [], [], [])  # no dates
+
+
+def test_period_rsi_needs_dates_and_15_completed_periods() -> None:
+    engine = StubIndicators(25.0)  # every RSI value is 25
+    fifteen = dated(dt.date(2026, 8, 3), dt.date(2026, 11, 13))  # 15 whole weeks
+    assert features.period_rsi(fifteen, engine, features.week) == 25.0
+    fourteen = dated(dt.date(2026, 8, 10), dt.date(2026, 11, 13))
+    assert features.period_rsi(fourteen, engine, features.week) is None
+    assert features.period_rsi(candles([1.0] * 400), engine, features.month) is None  # no dates
 
 
 # Trend
@@ -44,18 +87,8 @@ def test_sma_short_above_long() -> None:
     falling = candles([float(i) for i in range(50, 0, -1)])  # SMA20 = 10.5, SMA50 = 25.5
     assert features.sma_short_above_long(rising, ENGINE) == 1.0
     assert features.sma_short_above_long(falling, ENGINE) == 0.0
+    assert features.sma_short_above_long(candles([7.0] * 50), ENGINE) == 1.0  # equal counts (>=, since 2026-12-03)
     assert features.sma_short_above_long(candles([1.0] * 30), ENGINE) is None
-
-
-def test_sma_change() -> None:
-    # SMA3 today = (4 + 5 + 6) / 3 = 5, two sessions ago = (2 + 3 + 4) / 3 = 3
-    assert features.sma_change(candles([1, 2, 3, 4, 5, 6]), ENGINE, window=3, lag=2) == pytest.approx(5 / 3 - 1)
-    assert features.sma_change(candles([1, 2, 3, 4]), ENGINE, window=3, lag=2) is None
-
-
-def test_period_return() -> None:
-    assert features.period_return(candles([1, 2, 4]), 2) == 3.0  # 4 / 1 - 1
-    assert features.period_return(candles([4, 2, 1]), 1) == -0.5
 
 
 # Momentum
@@ -127,11 +160,6 @@ def test_close_location() -> None:
 def test_close_vs_prior_high_excludes_today() -> None:
     result = candles([5, 6, 7, 8], high=[9, 7, 6, 50])  # prior 3 highs 9, 7, 6: today's high 50 is ignored
     assert features.close_vs_prior_high(result, window=3) == pytest.approx(8 / 9)
-
-
-def test_close_vs_high_includes_today() -> None:
-    result = candles([1, 1, 1, 6], high=[99, 7, 6, 8])  # last 3 highs 7, 6, 8: the 99 is outside the window
-    assert features.close_vs_high(result, window=3) == 6 / 8
 
 
 def test_higher_lows() -> None:
