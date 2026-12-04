@@ -48,6 +48,7 @@ def decided(tmp_path: Path, engine: Engine) -> Path:
         (DAY, "FPT", "a/model", "buy", 0.555),
         (DAY, "FPT", "b/model", "skip", 0.2),
         (DAY, "VCB", "a/model", "buy", 0.9),
+        (DAY, "SSI", notify.RETIRED[0], "buy", 1.0),  # a retired decider: no vote, not a decider
         (DAY - dt.timedelta(days=1), "SSI", "c/model", "buy", 0.7),  # another session: not a decider of DAY
     )
     return write_candidates(tmp_path, ("FPT", 45), ("HPG", 71.5), ("VCB", 29.9), ("SSI", 40))
