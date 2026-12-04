@@ -50,7 +50,7 @@ def decided(tmp_path: Path, engine: Engine) -> Path:
         (DAY, "VCB", "a/model", "buy", 0.9),
         (DAY - dt.timedelta(days=1), "SSI", "c/model", "buy", 0.7),  # another session: not a decider of DAY
     )
-    return write_candidates(tmp_path, ("FPT", 45), ("HPG", 71.5), ("VCB", 30), ("SSI", 40))
+    return write_candidates(tmp_path, ("FPT", 45), ("HPG", 71.5), ("VCB", 29.9), ("SSI", 40))
 
 
 def test_sends_the_overview_then_each_buy_call_to_every_channel(decided: Path, engine: Engine) -> None:
@@ -87,7 +87,7 @@ def test_the_model_is_needed_also_without_a_buy_call(tmp_path: Path, monkeypatch
     monkeypatch.setenv("LLM_MODEL", "")
     channel = Fake("a")
     with pytest.raises(RuntimeError, match="LLM_MODEL"):
-        main(write_candidates(tmp_path, ("VCB", 39.9)), channels=[channel], provider=Writer())
+        main(write_candidates(tmp_path, ("VCB", 29.9)), channels=[channel], provider=Writer())
     assert channel.sent == []
 
 
@@ -101,11 +101,11 @@ def test_default_provider_and_model(decided: Path, engine: Engine, monkeypatch: 
 
 def test_no_candidate_sends_nothing(tmp_path: Path, engine: Engine) -> None:
     channel = Fake("a")
-    assert main(write_candidates(tmp_path, ("VCB", 39.9)), engine, [channel], Writer(), "x/model") == 0
+    assert main(write_candidates(tmp_path, ("VCB", 29.9)), engine, [channel], Writer(), "x/model") == 0
     assert channel.sent == []
 
 
 def test_the_default_channel_needs_its_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "")
     with pytest.raises(ChannelError, match="TELEGRAM_BOT_TOKEN"):
-        main(write_candidates(tmp_path, ("VCB", 39.9)))  # also on a day without a candidate
+        main(write_candidates(tmp_path, ("VCB", 29.9)))  # also on a day without a candidate

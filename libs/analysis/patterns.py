@@ -1,4 +1,4 @@
-"""Indicators #22-#24: the ones that look for a shape (divergence, candle pattern, trendline), not for a number.
+"""Indicators #22-#24 and #27: the ones that look for a shape (divergence, candle, trendline, week), not a number.
 
 They return a `Detection`: a strength between 0 and 1 and the facts behind it, or 0.0 when nothing was found.
 Positions are sessions ago (0 = today). Every definition is in docs/plans/phase-1-sql-screens.md ("Definitions").
@@ -7,7 +7,7 @@ Positions are sessions ago (0 = today). Every definition is in docs/plans/phase-
 import math
 from itertools import combinations
 
-from libs.analysis.features import Candles, Detection, mean, ramp
+from libs.analysis.features import Candles, Detection, completed, mean, ramp, up_day_volume_ratio, week
 from libs.indicators import Indicators
 
 PIVOT_SPAN = 3  # a pivot beats this many sessions on each side, so it is confirmed 3 sessions late
@@ -29,27 +29,48 @@ DIVERGENCE_GAP = 5  # sessions between the two pivot lows, at least
 DIVERGENCE_DROP = 0.01  # the later low must be at least 1% lower in price
 DIVERGENCE_RSI_CEILING = 45  # the earlier low must come from a weak RSI
 DIVERGENCE_RSI_GAP = 8  # RSI points of improvement that earn the full strength
+DIVERGENCE_MEMORY = 15  # a divergence seen today or on any of the 14 sessions before still counts (3 weeks)
 
 
 def rsi_divergence(candles: Candles, engine: Indicators) -> Detection | float:
     """Regular bullish divergence: price makes a lower low while RSI makes a higher low, and both have turned up.
 
     L2 = the latest pivot low (on close) in the window, L1 = the latest pivot low at least 5 sessions before it.
-    Strength = RSI improvement over 0..8 points x recency (full while L2 is within 10 sessions, 0 at 25).
+    Strength = RSI improvement over 0..8 points x recency (full while L2 is within 10 sessions, 0 at 25), as of the
+    most recent of the last DIVERGENCE_MEMORY sessions on which it was seen (user, 2026-12-03): it keeps counting even
+    once the price has gone back under L2. `seen_sessions_ago` says when; the lows are dated from today.
     """
-    close, count = candles.close, len(candles)
-    rsi = engine.rsi(close)
+    close = candles.close
+    rsi = engine.rsi(close)  # once: RSI up to a session does not depend on the sessions after it
+    for seen in range(DIVERGENCE_MEMORY):
+        found = _divergence(close[: len(close) - seen], rsi[: len(close) - seen])
+        if found is not None:
+            strength, first, second = found
+            details = {
+                "seen_sessions_ago": seen,
+                "l1_sessions_ago": len(close) - 1 - first,
+                "l1_rsi": rsi[first],
+                "l2_sessions_ago": len(close) - 1 - second,
+                "l2_rsi": rsi[second],
+            }
+            return Detection(strength, details)
+    return 0.0
+
+
+def _divergence(close: list[float], rsi: list[float | None]) -> tuple[float, int, int] | None:
+    """(strength, L1, L2) of the divergence as of the last of `close`, or None."""
+    count = len(close)
     lows = [index for index in pivot_lows(close) if index >= count - DIVERGENCE_WINDOW]
     if not lows:
-        return 0.0
+        return None
     second = lows[-1]
     earlier = [index for index in lows if second - index >= DIVERGENCE_GAP]
     if not earlier:
-        return 0.0
+        return None
     first = earlier[-1]
     rsi_first, rsi_second, rsi_now = rsi[first], rsi[second], rsi[-1]
     if rsi_first is None or rsi_second is None or rsi_now is None:
-        return 0.0
+        return None
     found = (
         close[second] <= close[first] * (1 - DIVERGENCE_DROP)
         and rsi_second > rsi_first
@@ -57,28 +78,20 @@ def rsi_divergence(candles: Candles, engine: Indicators) -> Detection | float:
         and close[-1] > close[second]
         and rsi_now > rsi_second
     )
-    if not found:
-        return 0.0
     strength = ramp(0, DIVERGENCE_RSI_GAP)(rsi_second - rsi_first) * ramp(25, 10)(count - 1 - second)
-    details = {
-        "l1_sessions_ago": count - 1 - first,
-        "l1_rsi": rsi_first,
-        "l2_sessions_ago": count - 1 - second,
-        "l2_rsi": rsi_second,
-    }
-    return Detection(strength, details)
+    return (strength, first, second) if found and strength else None
 
 
 # #23 bullish reversal candle pattern
 
 PATTERN_STRENGTH = {"engulfing": 1.0, "morning_star": 1.0, "piercing": 0.8, "hammer": 0.7}
 RECENCY = (1.0, 0.6, 0.3)  # weight of a signal from today, one session ago, two sessions ago
-PATTERN_CONTEXT = -0.03  # the 5 sessions before the last candle must have fallen at least 3%
 VOLUME_WINDOW = 20
 
 
 def candle_pattern(candles: Candles, engine: Indicators) -> Detection | float:
-    """The strongest bullish reversal pattern completed in the last 3 sessions, after a fall.
+    """The strongest bullish reversal pattern completed in the last 3 sessions. No fall is required before it (user,
+    2026-12-03: the 3% fall of the 5 sessions before dropped the patterns that come a few sessions after the low).
 
     Strength = pattern weight x recency x (1.0 if the last candle's volume >= 1.2x the average of the 20 sessions before
     it, else 0.6). Patterns come from the engine, with its own definitions. A candle with no range is skipped.
@@ -89,8 +102,6 @@ def candle_pattern(candles: Candles, engine: Indicators) -> Detection | float:
     for sessions_ago, recency in enumerate(RECENCY):
         index = len(candles) - 1 - sessions_ago
         if candles.high[index] == candles.low[index]:
-            continue
-        if candles.close[index - 1] / candles.close[index - 6] - 1 > PATTERN_CONTEXT:
             continue
         average = mean(candles.volume[index - VOLUME_WINDOW : index])
         volume_factor = 1.0 if average and candles.volume[index] >= 1.2 * average else 0.6
@@ -109,6 +120,8 @@ LINE_TOLERANCE = 0.005  # no high may poke through the line by more than this
 TOUCH_TOLERANCE = 0.01  # a pivot high this close to the line touches it
 BREAKOUT_MARGIN = 0.01  # a breakout closes at least 1% above the line
 BREAKOUT_MAX = 0.07  # and must not have run more than 7% above it
+LINE_SHARE, BONUS_SHARE = 5 / 8, 3 / 8  # of #24's 8 points: 5 for the breakout, 3 more on today's volume (user)
+BONUS_RATIO = 1.5  # the volume bonus: #12 earns at least 6 of its 12 points (an up day at 1.5x, its ramp 1x -> 2x)
 
 
 def _best_line(highs: list[float], pivots: list[int], end: int) -> tuple[int, int, int] | None:
@@ -139,8 +152,9 @@ def trendline_breakout(candles: Candles, engine: Indicators) -> Detection | floa
     """A close that just broke above a falling resistance line through two pivot highs.
 
     The line is built on the 60 sessions ending 3 before today (so a breakout cannot spoil its own line) and tested on
-    the last 3 sessions. Strength = recency x (1.0 if the breakout volume >= 1.5x the 20-session average, else 0.6)
-    x (1.0 for >= 3 touches, else 0.7).
+    the last 3 sessions. Breakout = recency x (1.0 if the breakout volume >= 1.5x the 20-session average, else 0.6)
+    x (1.0 for >= 3 touches, else 0.7). Strength = 5/8 of the breakout, plus 3/8 when #12 earns at least 6 of its
+    points today (user, 2026-12-03).
     """
     highs, close, count = candles.high, candles.close, len(candles)
     end = count - 4  # the line ends 3 sessions before today
@@ -170,12 +184,36 @@ def trendline_breakout(candles: Candles, engine: Indicators) -> Detection | floa
     index = count - 1 - broke
     average = mean(candles.volume[index - VOLUME_WINDOW : index])
     volume_factor = 1.0 if average and candles.volume[index] >= 1.5 * average else 0.6
-    strength = RECENCY[broke] * volume_factor * (1.0 if touches >= 3 else 0.7)
+    breakout = RECENCY[broke] * volume_factor * (1.0 if touches >= 3 else 0.7)
+    volume = up_day_volume_ratio(candles)
+    bonus = volume is not None and volume.strength >= BONUS_RATIO
     details = {
         "anchor1_sessions_ago": count - 1 - first,
         "anchor2_sessions_ago": count - 1 - second,
         "line_today": now,
         "touches": touches,
         "broke_sessions_ago": broke,
+        "volume_bonus": float(bonus),
     }
-    return Detection(strength, details)
+    return Detection(LINE_SHARE * breakout + BONUS_SHARE * bonus, details)
+
+
+# #27 weekly close above the two weeks before
+
+WEEKS_BEFORE = 2
+
+
+def weekly_close_up(candles: Candles, engine: Indicators) -> Detection | float | None:
+    """The last completed week (`features.completed`) closed above the closes of the 2 weeks before it: strength 0.5;
+    and its weekly candle is one of #23's bullish reversal patterns (the engine's, on the weekly bars): 1.0 (user,
+    2026-12-03). None without dates or 3 completed weeks."""
+    if not candles.dates:
+        return None
+    weeks = completed(candles, week)
+    if len(weeks) <= WEEKS_BEFORE:
+        return None
+    if weeks.close[-1] <= max(weeks.close[-1 - WEEKS_BEFORE : -1]):
+        return 0.0
+    flags = engine.bullish_patterns(weeks.open, weeks.high, weeks.low, weeks.close)
+    pattern = next((name for name in PATTERN_STRENGTH if flags[name][-1]), None)
+    return Detection(1.0 if pattern else 0.5, {"week": weeks.dates[-1].isoformat(), "pattern": pattern})

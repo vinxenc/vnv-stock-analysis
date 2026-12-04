@@ -30,7 +30,9 @@ class Timeframe(StrEnum):
 
 class IndicatorStatus(StrEnum):
     SCORED = "scored"
-    GATE_CLOSED = "gate_closed"  # a gate decided it counts for nothing today: 0 points, but available
+    # the uptrend gate of #22 and #23 (0 points, but available); nothing sets it since 2026-12-03, kept so the older
+    # reports and stored rankings still read
+    GATE_CLOSED = "gate_closed"
     UNAVAILABLE = "unavailable"  # too few rows or no value: 0 points, not counted in the coverage
 
 
@@ -47,7 +49,7 @@ class Model(BaseModel):
 
 
 class IndicatorResult(Model):
-    id: int = Field(ge=1, le=24)
+    id: int = Field(ge=1, le=27)  # 24 until the table of 2026-12-03 (#25 to #27)
     theme: Theme
     status: IndicatorStatus
     points: float = Field(ge=0)

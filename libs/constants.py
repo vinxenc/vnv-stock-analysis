@@ -14,4 +14,4 @@ MIN_TURNOVER = (
     10_000_000  # thousand VND (prices are in thousand VND) = 10 billion VND per session (20 until 2026-12-03)
 )
 TURNOVER_SESSIONS = 20  # the screen's average; a symbol with fewer rows is averaged over the rows it has
-HISTORY_SESSIONS = 260  # rows each symbol is scored on: the scoring table's longest lookback is 250 (#17) + a buffer
+HISTORY_SESSIONS = 360  # rows each symbol is scored on: #26 needs 15 completed months (about 330); 260 until 2026-12-03

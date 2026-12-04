@@ -1,27 +1,37 @@
 import pytest
 
-from libs.analysis import scoring
+from libs.analysis import patterns, scoring
 from libs.analysis.features import Candles, Detection
 from libs.analysis.models import IndicatorResult, IndicatorStatus, Theme
-from libs.analysis.scoring import INDICATORS, percentile_rank, ramp, trapezoid
+from libs.analysis.scoring import INDICATORS, oversold, percentile_rank, ramp
 from libs.indicators import TalibIndicators
 from tests.libs.analysis.fakes import StubIndicators
 
 ENGINE = TalibIndicators()
+IDS = [1, 2, 3, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
 
 
 def test_table_is_complete_and_adds_up_to_100() -> None:
-    assert [indicator.id for indicator in INDICATORS] == list(range(1, 25))
+    """The table of 2026-12-03 (user): #4, #6, #7 and #17 dropped, #25 to #27 new."""
+    assert [indicator.id for indicator in INDICATORS] == IDS
     assert sum(indicator.max_points for indicator in INDICATORS) == 100
     totals = {theme: sum(item.max_points for item in INDICATORS if item.theme == theme) for theme in Theme}
     assert totals == {
-        Theme.TREND: 23,
-        Theme.MOMENTUM: 20,
-        Theme.MONEY_FLOW: 25,
-        Theme.POSITION: 12,
-        Theme.RISK: 10,
+        Theme.TREND: 13,
+        Theme.MOMENTUM: 22,
+        Theme.MONEY_FLOW: 22,
+        Theme.POSITION: 24,
+        Theme.RISK: 9,
         Theme.REVERSAL: 10,
     }
+
+
+def test_the_trendline_volume_bonus_is_six_points_of_volume() -> None:
+    """#24's bonus reads #12 itself: its ratio threshold must be where #12 earns 6 of its 12 points."""
+    volume = next(indicator for indicator in INDICATORS if indicator.id == 12)
+    assert volume.max_points * volume.curve(patterns.BONUS_RATIO) == pytest.approx(6)
+    trendline = next(indicator for indicator in INDICATORS if indicator.id == 24)
+    assert trendline.max_points * patterns.LINE_SHARE == 5 and trendline.max_points * patterns.BONUS_SHARE == 3
 
 
 @pytest.mark.parametrize(
@@ -37,11 +47,9 @@ def test_ramp_with_start_above_end_prefers_lower_values(value: float, share: flo
     assert ramp(0.18, 0.08)(value) == pytest.approx(share)  # #19: full at <= +8%, none at >= +18%
 
 
-@pytest.mark.parametrize(
-    ("rsi", "share"), [(30, 0), (40, 0), (47.5, 0.5), (55, 1), (62, 1), (70, 1), (77.5, 0.5), (85, 0), (95, 0)]
-)
-def test_trapezoid_for_the_rsi_zone(rsi: float, share: float) -> None:
-    assert trapezoid(40, 55, 70, 85)(rsi) == pytest.approx(share)
+@pytest.mark.parametrize(("rsi", "share"), [(10, 1.0), (29.9, 1.0), (30, 0.0), (62, 0.0)])
+def test_oversold_gives_all_the_points_under_30(rsi: float, share: float) -> None:
+    assert oversold(rsi) == share
 
 
 def test_percentile_rank() -> None:
@@ -57,12 +65,12 @@ def candles(count: int, close: float = 100.0) -> Candles:
 
 
 def test_minimum_rows_decide_availability() -> None:
-    assert scoring.raw_values(candles(0), ENGINE).keys() == set(range(1, 25))
+    assert scoring.raw_values(candles(0), ENGINE).keys() == set(IDS)
     assert all(value is None for value in scoring.raw_values(candles(0), ENGINE).values())
     available = {id_: value is not None for id_, value in scoring.raw_values(candles(60), ENGINE).items()}
-    # 60 rows of a flat price: out are #5, #7 (61 rows), #9, #11, #17 (250), #24 (70 rows), and two that a flat
-    # price cannot compute: #13 (nothing moved) and #15 (high == low)
-    assert [id_ for id_, ok in available.items() if not ok] == [5, 7, 9, 11, 13, 15, 17, 24]
+    # 60 rows of a flat price: out are #5 (200 rows), #9, #11, #24 (70 rows), two that a flat price cannot compute:
+    # #13 (nothing moved) and #15 (high == low), and the weekly and monthly ones, which need dates (#25 to #27)
+    assert [id_ for id_, ok in available.items() if not ok] == [5, 9, 11, 13, 15, 24, 25, 26, 27]
     # #10 needs 55 rows (a TA-Lib value exists earlier), #8 needs 45: both are in at 60
     assert available[8] and available[10]
 
@@ -75,32 +83,28 @@ def test_warm_up_minimums_beat_a_value_that_exists_earlier() -> None:
 
 
 def test_percentile_ranks_use_only_symbols_that_have_the_value() -> None:
-    raw = {
-        "LOW": {6: 0.1, 7: None, 20: 0.05},
-        "MID": {6: 0.2, 7: 0.3, 20: 0.02},
-        "TOP": {6: 0.3, 7: None, 20: 0.01},
-    }
+    raw = {"LOW": {20: 0.05}, "MID": {20: 0.02}, "TOP": {20: 0.01}, "NONE": {20: None}}
     full = {indicator.id: None for indicator in INDICATORS}
     ranks = scoring.percentile_ranks({symbol: {**full, **values} for symbol, values in raw.items()})
-    assert ranks["LOW"][6] == 0.0 and ranks["MID"][6] == 0.5 and ranks["TOP"][6] == 1.0
-    assert ranks["MID"][7] == 0.5 and 7 not in ranks["LOW"]  # alone among the symbols that have #7
-    assert ranks["TOP"][20] == 0.0  # volatility is ranked high-to-low here; scoring flips it
+    assert ranks["LOW"][20] == 1.0 and ranks["MID"][20] == 0.5 and ranks["TOP"][20] == 0.0  # scoring flips it
+    assert ranks["NONE"] == {}  # only the symbols that have the value are ranked
 
 
 def test_score_indicators() -> None:
     raw: dict[int, float | None] = {indicator.id: None for indicator in INDICATORS}
-    raw.update({1: 0.015, 3: 1.0, 6: 0.2, 19: 0.13, 20: 0.02})  # #1 half, #3 yes, #6 and #20 ranked, #19 half
-    results = {result.id: result for result in scoring.score_indicators(raw, {6: 0.8, 20: 0.25})}
+    raw.update({1: 0.015, 3: 1.0, 8: 25.0, 19: 0.13, 20: 0.02, 26: 45.0})  # #1 half, #3 yes, #20 ranked, #19 half
+    results = {result.id: result for result in scoring.score_indicators(raw, {20: 0.25})}
     assert results[1].points == pytest.approx(1.5)
     assert results[1].raw == {"close_vs_sma20": 0.015}
     assert results[3].points == 4
-    assert results[6].points == pytest.approx(4.0)  # 5 x 0.8, higher is better
-    assert results[6].raw == {"return_20": 0.2, "percentile": 0.8}
-    assert results[20].points == pytest.approx(2.25)  # 3 x (1 - 0.25): lower volatility is better
+    assert results[8].points == 3 and results[8].raw == {"rsi14": 25.0}  # under 30: all of it
+    assert results[26].points == 0 and results[26].status == IndicatorStatus.SCORED  # 45 is not oversold
+    assert results[20].points == pytest.approx(1.5)  # 2 x (1 - 0.25): lower volatility is better
+    assert results[20].raw == {"return_volatility": 0.02, "percentile": 0.25}
     assert results[19].points == pytest.approx(2.0)
     assert results[2].status == IndicatorStatus.UNAVAILABLE
     assert results[2].points == 0 and results[2].raw == {}
-    assert len(results) == 24
+    assert len(results) == 23
 
 
 def test_volume_counts_only_on_an_up_day_but_the_output_always_shows_the_real_ratio() -> None:
@@ -110,7 +114,7 @@ def test_volume_counts_only_on_an_up_day_but_the_output_always_shows_the_real_ra
         return {result.id: result for result in scoring.score_indicators(raw, {})}[12]
 
     up_day, down_day = volume(1.5, up=True), volume(1.5, up=False)
-    assert up_day.points == pytest.approx(4.0)  # 8 x half of the 1x -> 2x ramp
+    assert up_day.points == pytest.approx(6.0)  # 12 x half of the 1x -> 2x ramp
     assert up_day.raw == {"volume_vs_average": 1.5, "up_day": 1.0}
     assert down_day.points == 0
     assert down_day.raw == {"volume_vs_average": 1.5, "up_day": 0.0}  # the ratio, not the 0 the score used
@@ -122,7 +126,7 @@ def test_the_engine_is_injected_not_imported() -> None:
     engine_a = scoring.raw_values(flat, StubIndicators(50.0))
     assert engine_a[8] == 50.0  # rsi
     assert engine_a[1] == pytest.approx(100 / 50 - 1)  # close 100 over an "SMA" of 50
-    assert engine_a[6] == 0.0  # a candles-only feature does not use the engine
+    assert engine_a[16] == 1.0  # a candles-only feature does not use the engine: close 100 over a high of 100
     assert scoring.raw_values(flat, ENGINE)[1] == 0.0  # the real engine on the same candles: a flat price, no gap
 
 
@@ -137,23 +141,18 @@ def by_id(raw: dict[int, float | Detection | None]) -> dict[int, IndicatorResult
     return {result.id: result for result in scoring.score_indicators(raw, {})}
 
 
-def test_reversal_indicators_count_only_while_sma50_is_not_falling() -> None:
+@pytest.mark.parametrize("sma50_change", [0.01, -0.01, None])
+def test_reversal_indicators_count_whatever_sma50_does(sma50_change: float | None) -> None:
+    """No uptrend gate since 2026-12-03 (user): a falling or unknown SMA50 no longer blocks #22 and #23."""
     found = Detection(0.5, {"pattern": "engulfing"})
-    open_gate = by_id(full_raw(r4=0.01, r22=found, r23=found))
-    assert open_gate[22].status == IndicatorStatus.SCORED
-    assert open_gate[22].points == pytest.approx(2.5)  # 5 x 0.5
-    assert open_gate[22].raw == {"rsi_divergence": 0.5, "pattern": "engulfing"}  # the facts travel with the points
-
-    closed = by_id(full_raw(r4=-0.01, r22=found, r23=found))
-    assert closed[22].status == closed[23].status == IndicatorStatus.GATE_CLOSED
-    assert closed[22].points == 0 and closed[22].raw == {"sma50_change": -0.01}
-
-    unknown = by_id(full_raw(r22=found, r23=found))  # #4 could not be computed: the gate cannot be judged
-    assert unknown[22].status == unknown[23].status == IndicatorStatus.UNAVAILABLE
+    results = by_id(full_raw(r4=sma50_change, r22=found, r23=found))
+    assert results[22].status == results[23].status == IndicatorStatus.SCORED
+    assert results[22].points == results[23].points == pytest.approx(2.5)  # 5 x 0.5
+    assert results[22].raw == {"rsi_divergence": 0.5, "pattern": "engulfing"}  # the facts travel with the points
 
 
-def test_gate_does_not_touch_the_trendline_and_an_unavailable_reversal_stays_unavailable() -> None:
-    results = by_id(full_raw(r4=-0.01, r24=Detection(1.0, {"touches": 3}), r22=None))
-    assert results[24].status == IndicatorStatus.SCORED and results[24].points == 4  # #24 is not gated
+def test_the_shapes_score_their_strength_and_an_unavailable_one_stays_unavailable() -> None:
+    results = by_id(full_raw(r24=Detection(1.0, {"touches": 3}), r22=None))
+    assert results[24].status == IndicatorStatus.SCORED and results[24].points == 8
     assert results[24].raw == {"trendline_breakout": 1.0, "touches": 3}
-    assert results[22].status == IndicatorStatus.UNAVAILABLE  # too few rows beats a closed gate
+    assert results[22].status == IndicatorStatus.UNAVAILABLE

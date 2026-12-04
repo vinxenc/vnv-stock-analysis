@@ -22,7 +22,7 @@ from libs.decision.outcome import HORIZON, TARGET_FORECAST
 from libs.logger import Logger, LogxideLogger
 
 TARGET = float(TARGET_FORECAST)  # P(close(t + HORIZON) >= close(t) * (1 + TARGET)): `hit10_20`
-BARS = 260  # the history's window (`HISTORY_SESSIONS`): Kronos's max context is 512
+BARS = 260  # the last 260 bars of the history (`HISTORY_SESSIONS`, 360 since 2026-12-03): Kronos's max context is 512
 THREADS = 2
 KRONOS_PATHS = 20  # sampled paths: P moves in steps of 1 / 20
 CHRONOS_LEVELS = (0.01, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85)

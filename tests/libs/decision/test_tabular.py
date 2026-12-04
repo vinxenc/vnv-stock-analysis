@@ -51,7 +51,8 @@ class Recorder:
 
 
 def test_the_44_inputs_and_their_model_names() -> None:
-    """Phase 6 step 3: the 35 of Phase 3 and the 9 of the entry setup; new inputs, new `model_name`s."""
+    """The scoring table of 2026-12-03: the 21 of `panel.INPUTS`, the 14 of `EXTRA` and the 9 of the entry setup;
+    other inputs, the same `-44` names (user, 2026-12-03)."""
     assert len(FEATURES) == len(set(FEATURES)) == 44
     assert FEATURES[-9:] == list(panel.SETUP)
     assert [name for name, _ in tabular.MODELS.values()] == [

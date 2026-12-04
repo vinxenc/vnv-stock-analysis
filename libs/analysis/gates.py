@@ -24,17 +24,6 @@ def is_scored(available: float) -> bool:
     return available >= MIN_AVAILABLE_POINTS
 
 
-def uptrend_gate(sma50_change: float | None) -> IndicatorStatus | None:
-    """Gate of the reversal indicators (#22, #23): they count only inside an uptrend, i.e. SMA50 not falling (#4).
-
-    None = open, score the indicator. GATE_CLOSED = SMA50 is falling: 0 points, still available.
-    UNAVAILABLE = #4 could not be computed (too few rows), so the gate cannot be judged.
-    """
-    if sma50_change is None:
-        return IndicatorStatus.UNAVAILABLE
-    return IndicatorStatus.GATE_CLOSED if sma50_change < 0 else None
-
-
 def flags(close: float, previous_close: float, listed_date: dt.date, as_of: dt.date, available: float) -> list[Flag]:
     """Flags shown next to the score; they never change it."""
     result: list[Flag] = []

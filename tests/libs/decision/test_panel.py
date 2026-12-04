@@ -56,8 +56,10 @@ def at(rows: list[dict], day: dt.date) -> dict[str, dict]:
 
 
 def test_the_panel_has_21_inputs() -> None:
+    """The scoring table of 2026-12-03 less #5 (too many rows) and #19 (#1 again)."""
     assert len(panel.INPUTS) == 21
-    assert "close_vs_sma200" not in panel.INPUTS.values() and "close_vs_250_high" not in panel.INPUTS.values()
+    assert "close_vs_sma200" not in panel.INPUTS.values()
+    assert {"rsi14_week", "rsi14_month", "weekly_close_up"} <= set(panel.INPUTS.values())
 
 
 def bars(closes: list[float], volumes: list[int] | None = None, opens: list[float] | None = None) -> list[Price]:
@@ -127,16 +129,16 @@ def test_the_extra_inputs_need_their_bars() -> None:
 
 
 def test_a_row_equals_the_live_run(engine: Engine) -> None:
-    """The live path (screen, then the last 260 bars, then build_report) and the panel agree on t."""
-    days = seed(engine, "AAA", 300)
-    seed(engine, "BBB", 300, phase=1.0)
-    seed(engine, "CCC", 300, phase=2.0)
-    seed(engine, "TINY", 300, volume=10)  # far below MIN_TURNOVER
+    """The live path (screen, then the last HISTORY_SESSIONS bars, then build_report) and the panel agree on t."""
+    days = seed(engine, "AAA", 400)
+    seed(engine, "BBB", 400, phase=1.0)
+    seed(engine, "CCC", 400, phase=2.0)
+    seed(engine, "TINY", 400, volume=10)  # far below MIN_TURNOVER
     t = days[-10]
     live = screen(engine, t)
     with Session(engine) as session:
         history = {symbol: get_history(session, symbol, t) for symbol in live}
-    assert all(len(rows) == HISTORY_SESSIONS for rows in history.values())  # the window is cut, not all 291 bars
+    assert all(len(rows) == HISTORY_SESSIONS for rows in history.values())  # the window is cut, not all 391 bars
     report = build_report(history, dict.fromkeys(live, dt.date.min), ENGINE)
     rows = at(build(engine), t)
     assert sorted(rows) == live == ["AAA", "BBB", "CCC"]
@@ -150,7 +152,7 @@ def test_a_row_equals_the_live_run(engine: Engine) -> None:
 
 
 def test_a_row_has_the_entry_setup_of_its_window(engine: Engine) -> None:
-    """The panel's setup is `candidates.setup_inputs` on the same last HISTORY_SESSIONS rows the candidates get."""
+    """The panel's setup is `candidates.setup_inputs` on the window up to t (it keeps the last SETUP_SESSIONS rows)."""
     days = seed(engine, "AAA", 300)
     t = days[-1]
     row = at(build(engine), t)["AAA"]
@@ -374,15 +376,15 @@ def test_the_lookahead_check(engine: Engine) -> None:
             connection.execute(text(sql), {"t": days[-1]})
         return check(engine)[1]
 
-    # #12 (the 12th element) in its form before #33: the gated value, no `up_day`
+    # #12 (the 9th element since the table of 2026-12-03) in its form before #33: the gated value, no `up_day`
     old_form = (
-        "UPDATE vn_stock_rankings SET indicators = jsonb_set(indicators, '{11,raw}', jsonb_build_object("
-        "'volume_vs_average', CASE WHEN (indicators->11->'raw'->>'up_day')::float = 1"
-        " THEN indicators->11->'raw'->'volume_vs_average' ELSE '0'::jsonb END)) WHERE date = :t"
+        "UPDATE vn_stock_rankings SET indicators = jsonb_set(indicators, '{8,raw}', jsonb_build_object("
+        "'volume_vs_average', CASE WHEN (indicators->8->'raw'->>'up_day')::float = 1"
+        " THEN indicators->8->'raw'->'volume_vs_average' ELSE '0'::jsonb END)) WHERE date = :t"
     )
     assert edit(old_form) == []
     wrong = edit(
-        "UPDATE vn_stock_rankings SET indicators = jsonb_set(indicators, '{11,raw,volume_vs_average}', '99')"
+        "UPDATE vn_stock_rankings SET indicators = jsonb_set(indicators, '{8,raw,volume_vs_average}', '99')"
         " WHERE date = :t AND symbol = 'AAA'"
     )
     assert len(wrong) == 1 and "AAA #12" in wrong[0]

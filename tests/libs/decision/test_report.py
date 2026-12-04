@@ -40,7 +40,7 @@ def test_overview(tmp_path: Path) -> None:
     hpg, fpt, vcb = candidates(tmp_path, ("HPG", 71.5), ("FPT", 45), ("VCB", 40))
     listed = [hpg, fpt.model_copy(update={"entry_setup": True}), vcb.model_copy(update={"entry_setup": False})]
     assert overview(DAY, listed, ANSWERS, MODELS).splitlines() == [
-        "📊 Phiên 2026-11-10: 3 mã điểm ≥ 40, 4 decider",
+        "📊 Phiên 2026-11-10: 3 mã điểm ≥ 30, 4 decider",
         "",
         "1. 🟢 HPG 🌲 71.5 · setup ? · mua 3/4 (a/one 0.62, b/two 0.70, c/three 0.55)",
         "2. 🟢 FPT 🟡 45.0 · setup ✓ · mua 2/4, thiếu 1 (a/one 0.60, b/two 0.51)",

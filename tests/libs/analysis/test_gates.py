@@ -2,7 +2,7 @@ import datetime as dt
 
 import pytest
 
-from libs.analysis.gates import available_points, flags, is_scored, uptrend_gate
+from libs.analysis.gates import available_points, flags, is_scored
 from libs.analysis.models import Flag, IndicatorResult, IndicatorStatus, Theme
 
 AS_OF = dt.date(2026, 11, 10)
@@ -26,19 +26,6 @@ def test_available_points_count_scored_and_gate_closed_but_not_unavailable() -> 
 @pytest.mark.parametrize(("available", "scored"), [(79.9, False), (80, True), (100, True)])
 def test_coverage_gate_edge(available: float, scored: bool) -> None:
     assert is_scored(available) is scored
-
-
-@pytest.mark.parametrize(
-    ("sma50_change", "gate"),
-    [
-        (0.02, None),
-        (0.0, None),  # not falling is enough
-        (-0.001, IndicatorStatus.GATE_CLOSED),
-        (None, IndicatorStatus.UNAVAILABLE),
-    ],
-)
-def test_uptrend_gate(sma50_change: float | None, gate: IndicatorStatus | None) -> None:
-    assert uptrend_gate(sma50_change) == gate
 
 
 @pytest.mark.parametrize(
