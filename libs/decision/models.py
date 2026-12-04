@@ -9,7 +9,7 @@ class Decider(StrEnum):
     LLM = "llm"  # a language model reached by API, the only kind that gives a `reason`
     DECISION_MODEL = "decision_model"  # Jev (TypeSafe): a decision model reached by API, one typed question
     TABULAR = "tabular"  # a model on the symbol's feature row: logistic regression, LightGBM, TabICL
-    FORECAST = "forecast"  # a time-series forecaster on the symbol's bars: Chronos-2, TiRex-2, Kronos (migration 0011)
+    FORECAST = "forecast"  # a time-series forecaster on the symbol's bars: Chronos-2, TiRex-2 (migration 0011)
 
 
 class Verdict(StrEnum):

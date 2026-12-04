@@ -34,7 +34,6 @@ def test_the_forecast_deciders_answer_the_20_session_question_under_new_names() 
     assert [name for name, _ in MODELS.values()] == [
         "amazon/chronos-2-hit10_20",
         "NX-AI/TiRex-2-hit10_20",
-        "NeoQuasar/Kronos-base-hit10_20",
     ]
 
 

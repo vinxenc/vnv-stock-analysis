@@ -14,7 +14,6 @@ SCRIPTS = {
     "tabicl": tabular,
     "chronos": forecast,
     "tirex": forecast,
-    "kronos": forecast,
 }
 
 

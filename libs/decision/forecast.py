@@ -1,5 +1,5 @@
-"""The forecast deciders of Phase 2 step 5b (experiments, user 2026-11-29): Chronos-2, TiRex-2 and Kronos-base forecast
-each candidate's next 20 closes from its bars up to the session, and the probability of buy is the forecast's
+"""The forecast deciders of Phase 2 step 5b (experiments, user 2026-11-29): Chronos-2 and TiRex-2 forecast each
+candidate's next 20 closes from its bars up to the session, and the probability of buy is the forecast's
 probability that the twentieth close is at least 10% above the session's close (`hit10_20`, Phase 6 step 3: they
 forecast one symbol's path, so they cannot see the session's percentile of `top20_20`). The configurations are fixed in
 docs/plans/phase-2-llm-decision.md, step 5b, and named by `model_name`.
@@ -22,9 +22,8 @@ from libs.decision.outcome import HORIZON, TARGET_FORECAST
 from libs.logger import Logger, LogxideLogger
 
 TARGET = float(TARGET_FORECAST)  # P(close(t + HORIZON) >= close(t) * (1 + TARGET)): `hit10_20`
-BARS = 260  # the last 260 bars of the history (`HISTORY_SESSIONS`, 360 since 2026-12-03): Kronos's max context is 512
+BARS = 260  # the last 260 bars of the history (`HISTORY_SESSIONS`, 360 since 2026-12-03)
 THREADS = 2
-KRONOS_PATHS = 20  # sampled paths: P moves in steps of 1 / 20
 CHRONOS_LEVELS = (0.01, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85)
 CHRONOS_LEVELS += (0.9, 0.95, 0.99)  # every level Chronos-2 was trained on
 
@@ -33,8 +32,6 @@ CHRONOS_LEVELS += (0.9, 0.95, 0.99)  # every level Chronos-2 was trained on
 REVISIONS = {
     "amazon/chronos-2": "29ec3766d36d6f73f0696f85560a422f50e8498c",
     "NX-AI/TiRex-2": "352636173653592b6dceb3fbeee9224ca97952a9",
-    "NeoQuasar/Kronos-Tokenizer-base": "0e0117387f39004a9016484a186a908917e22426",
-    "NeoQuasar/Kronos-base": "2b554741eca47781b64468546e77fef3e85130e6",
 }
 
 Series = list[list[Bar]]
@@ -65,7 +62,6 @@ def _torch() -> None:
     import torch
 
     torch.set_num_threads(THREADS)
-    torch.manual_seed(0)  # Kronos samples; the others are deterministic
 
 
 def chronos(series: Series) -> list[tuple[float, dict]]:  # pragma: no cover (torch: the live test)
@@ -113,49 +109,6 @@ def tirex(series: Series) -> list[tuple[float, dict]]:  # pragma: no cover (torc
     return [from_quantiles(levels, np.asarray(f)[0, :, -1], bars) for f, bars in zip(out, series, strict=True)]
 
 
-def kronos(series: Series) -> list[tuple[float, dict]]:  # pragma: no cover (torch: the live test)
-    """The share of KRONOS_PATHS sampled paths whose twentieth close reaches the threshold. Kronos averages the samples
-    of one call, so each path is its own call with `sample_count=1`."""
-    import pandas as pd
-
-    from libs.vendor.kronos import Kronos, KronosPredictor, KronosTokenizer
-
-    _torch()
-    tokenizer = KronosTokenizer.from_pretrained(
-        "NeoQuasar/Kronos-Tokenizer-base", revision=REVISIONS["NeoQuasar/Kronos-Tokenizer-base"]
-    )
-    predictor = KronosPredictor(
-        Kronos.from_pretrained("NeoQuasar/Kronos-base", revision=REVISIONS["NeoQuasar/Kronos-base"]),
-        tokenizer,
-        device="cpu",
-        max_context=512,
-    )
-    frames, past, future = [], [], []
-    for bars in series:
-        frame = pd.DataFrame([bar.model_dump() for bar in bars])
-        frames.append(
-            frame.assign(amount=frame["close"] * frame["volume"])[["open", "high", "low", "close", "volume", "amount"]]
-        )
-        dates = pd.Series(pd.to_datetime(frame["date"]))
-        past.append(dates)
-        future.append(pd.Series(pd.bdate_range(dates.iloc[-1] + pd.offsets.BDay(), periods=HORIZON)))
-    closes: list[list[float]] = [[] for _ in series]  # each path's last close
-    by_length: dict[int, list[int]] = {}  # `predict_batch` needs one history length per batch
-    for index, bars in enumerate(series):
-        by_length.setdefault(len(bars), []).append(index)
-    for _ in range(KRONOS_PATHS):
-        for indexes in by_length.values():
-            pick = [frames[i] for i in indexes], [past[i] for i in indexes], [future[i] for i in indexes]
-            paths = predictor.predict_batch(*pick, pred_len=HORIZON, T=1.0, top_p=0.9, sample_count=1, verbose=False)
-            for i, path in zip(indexes, paths, strict=True):
-                closes[i].append(float(path["close"].iloc[-1]))
-    return [
-        # compared unrounded: only the stored copy is rounded
-        (float(np.mean(np.array(paths) >= threshold(bars))), {"paths_20": [round(close, 6) for close in paths]})
-        for paths, bars in zip(closes, series, strict=True)
-    ]
-
-
 class ForecastDecider(BaseDecider):
     kind = Decider.FORECAST
 
@@ -191,5 +144,4 @@ class ForecastDecider(BaseDecider):
 MODELS: dict[str, tuple[str, Forecast]] = {
     "chronos": ("amazon/chronos-2-hit10_20", chronos),
     "tirex": ("NX-AI/TiRex-2-hit10_20", tirex),
-    "kronos": ("NeoQuasar/Kronos-base-hit10_20", kronos),
 }

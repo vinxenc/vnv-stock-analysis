@@ -2530,10 +2530,7 @@ dev = [
 ]
 forecast = [
     { name = "chronos-forecasting" },
-    { name = "einops" },
-    { name = "huggingface-hub" },
     { name = "pandas" },
-    { name = "safetensors" },
     { name = "tirex-2" },
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'linux'" },
@@ -2579,10 +2576,7 @@ dev = [
 ]
 forecast = [
     { name = "chronos-forecasting", specifier = ">=2.3.2" },
-    { name = "einops", specifier = ">=0.8" },
-    { name = "huggingface-hub", specifier = ">=0.33" },
     { name = "pandas", specifier = ">=3.1.1" },
-    { name = "safetensors", specifier = ">=0.6" },
     { name = "tirex-2", specifier = ">=0.5.0" },
     { name = "torch", marker = "sys_platform != 'linux'", specifier = ">=2.8" },
     { name = "torch", marker = "sys_platform == 'linux'", specifier = ">=2.8", index = "https://download.pytorch.org/whl/cpu" },
