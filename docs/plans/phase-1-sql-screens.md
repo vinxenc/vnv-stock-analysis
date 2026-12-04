@@ -17,7 +17,7 @@ Decided by the user:
 - New pipeline, not a replacement: the existing sync workflow keeps filling `prices`, now at 20:00 VN (it was 22:00); the analysis is a second workflow.
 - Schedule: GitHub Actions only, 15:00 UTC (22:00 Vietnam), Mon–Fri. `is_holiday` checks **today**: a day off → the rest is skipped, otherwise the later jobs run. The session analysed is today's (the market closed at 15:00 VN). *Superseded on 2026-11-11: no `is_holiday` job, the session comes from `vn_stock_screen_history`, see the first decision above.*
 - Ordering: the sync runs at 20:00 VN and takes about 20 min, the analysis starts at 22:00 VN, so the prices are stored well before. A late or failed sync is caught by the date check in `vn_stock_screen`.
-- Liquidity filter: **average** turnover (`close × volume`) over the last **20 sessions** ≥ **10 billion VND** (changed from the latest session only, 2026-10-29; from 20 billion to 10 on 2026-12-03, user: 114 symbols instead of 85 on 2026-11-30 locally).
+- Liquidity filter: **average** turnover (`close × volume`) over the last **20 sessions** ≥ **5 billion VND** (changed from the latest session only, 2026-10-29; from 20 billion to 10 on 2026-12-03, user: 114 symbols instead of 85 on 2026-11-30 locally; from 10 to 5 on 2026-12-04, user: 137 symbols instead of 108 on 2026-12-04 locally, CMG at 8.8 billion among them).
 - Jobs: `vn_stock_screen`, `vn_stock_get_history` (reads the existing DB, never writes), `vn_stock_analyze`; the LLM job comes in Phase 2.
 - Ranking: one composite score 0–100, buy side, trend / breakout profile, the 24-indicator table below.
 - Library for the indicators: **TA-Lib** (see "Libraries").
