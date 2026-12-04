@@ -6,9 +6,9 @@ secrets ($TELEGRAM_BOT_TOKEN, $TELEGRAM_CHAT_ID), $OPENROUTER_API_KEY and $LLM_M
 calls' reasons, the same as the LLM decider's), all read before anything else. `--console` prints the messages instead
 of sending them: a local preview, never in the workflow (its log is public).
 The candidates are the symbols scored `MIN_SCORE` or more, highest score first; the deciders are every `model_name` with
-a row in `vn_stock_decisions` for the session. The overview (`libs/decision/report.py`) goes out first, then one message
-per buy call (at least one decider answered buy; the message shows every decider's answer), in score order. No
-candidate: nothing is sent.
+a row in `vn_stock_decisions` for the session, less the RETIRED ones. The overview (`libs/decision/report.py`) goes out
+first, then one message per buy call (at least one decider answered buy; the message shows every decider's answer), in
+score order. No candidate: nothing is sent.
 A channel that fails does not stop the others, nor the later messages; the job fails at the end. A buy call whose
 reason the model could not write goes out with the deciders' stored reasons (a warning).
 Exit 0 = everything delivered (or no candidate), 1 = a channel failed, anything else = crash.
@@ -30,6 +30,8 @@ from libs.llm import LLMProvider, OpenRouter
 from libs.logger import Logger, LogxideLogger, job_summary
 
 logger = LogxideLogger("vn_stock_decision_notify")
+# Deciders removed from the workflow whose stored rows stay: a session notified again never counts them
+RETIRED = ("NeoQuasar/Kronos-base-hit10_20",)  # 2026-12-04 (PR #55)
 
 
 def main(
@@ -59,7 +61,7 @@ def main(
         DecisionRecord.decision,
         DecisionRecord.probability,
         DecisionRecord.reason,
-    ).where(DecisionRecord.date == data.session)
+    ).where(DecisionRecord.date == data.session, DecisionRecord.model_name.not_in(RETIRED))
     answers: Answers = {}
     with (engine or connect()).connect() as connection:
         for symbol, name, decision, probability, reason in connection.execute(query):

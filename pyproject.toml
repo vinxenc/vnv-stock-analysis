@@ -34,12 +34,9 @@ tabular = [  # Phase 2 step 5b: the logistic and LightGBM deciders (their jobs o
     "lightgbm>=4.7.0",
     "scikit-learn>=1.9.1",
 ]
-forecast = [  # Phase 2 step 5b: Chronos-2, TiRex-2 and the vendored Kronos (`libs/vendor/kronos/`)
+forecast = [  # Phase 2 step 5b: Chronos-2 and TiRex-2
     "chronos-forecasting>=2.3.2",
-    "einops>=0.8",
-    "huggingface-hub>=0.33",
     "pandas>=3.1.1",
-    "safetensors>=0.6",
     "tirex-2>=0.5.0",
     "torch>=2.8",
 ]
@@ -59,11 +56,9 @@ addopts = "--import-mode=importlib -m 'not live' --cov=libs --cov=scripts --cov-
 
 [tool.coverage.run]
 branch = true
-omit = ["libs/vendor/*"]  # third-party code, vendored as it is
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["libs/vendor"]  # third-party code, vendored as it is
 
 [tool.ruff.format]
 exclude = ["migrations/versions/0001_*.py"]  # a migration that already ran is never edited, not even to reformat it
