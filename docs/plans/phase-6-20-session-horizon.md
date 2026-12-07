@@ -92,7 +92,7 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
   | 80 and more | purple |
 
   One function maps a score to its band (a lower bound belongs to the band it starts). The messages are plain text, without colour, so they show the band as a coloured mark before the score; light and dark green need two marks that read apart (for example 🟢 and 🟩), and none may be 🟢 while step 7's overview uses it for a buy call: choose them here.
-  - Built (2026-12-03): `band()`, `BANDS` and `LEGEND` in `libs/analysis/summary.py`: 🔵 🔴 🟡 🟩 🌲 🟣, light green 🟩 and dark green 🌲 (not 🟢, the buy-call mark). "Every report" is the two messages and the job summary table of `vn_stock_analyze`, the human-facing ones; the research files are not reports for people. The overview's footer carries the legend.
+  - Built (2026-12-03): `band()`, `BANDS` and `LEGEND` in `libs/analysis/summary.py`: 🔵 🔴 🟡 🟩 🌲 🟣 (split by 10 under 60 on 2026-12-07: 🔵 🔴 🟤 🟠 🟡 🟩 🌲 🟣, [daily-html-report.md](daily-html-report.md)), light green 🟩 and dark green 🌲 (not 🟢, the buy-call mark). "Every report" is the two messages and the job summary table of `vn_stock_analyze`, the human-facing ones; the research files are not reports for people. The overview's footer carries the legend.
 
 ### 5. Measure
 

@@ -1,10 +1,11 @@
 """The day's messages (Phase 2 step 7): one overview of every candidate, then one buy call per symbol that at least one
-decider answered buy for, with every decider's answer and a reason written by a language model. Plain text in
-Vietnamese, for any channel (`libs/channel`). Building them needs no database and no network: the caller gives the
-answers and the provider."""
+decider answered buy for, with the deciders that answered buy and the strongest reasons, written by a language model
+(docs/plans/daily-html-report.md, step 4). Plain text in Vietnamese, for any channel (`libs/channel`). Building them
+needs no database and no network: the caller gives the answers and the provider."""
 
 import datetime as dt
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
@@ -20,7 +21,20 @@ from libs.llm import LLMError, LLMProvider
 from libs.logger import Logger, LogxideLogger
 
 WORKERS = 8  # buy-call texts written at once
-VERDICT = {Verdict.BUY: "mua", Verdict.SKIP: "bỏ"}
+# a bullet or a number the model put despite the prompt; a dash or a number only with a space or nothing after it, so
+# 1.5 and -0.5 stay
+MARKER = re.compile(r"^\s*(?:[•*·]\s*|[-–](?:\s+|$)|\d+[.)](?:\s+|$))")
+REASONS = 3  # at most, strongest first
+# The short name of a decider in the messages, by the start of its `model_name`; any other keeps its full name
+SHORT = (
+    ("anthropic/", "claude"),
+    ("typesafe/jev", "jev"),
+    ("sklearn/logistic", "logistic"),
+    ("lightgbm/", "lightgbm"),
+    ("tabicl/", "tabicl"),
+    ("amazon/chronos", "chronos"),
+    ("NX-AI/TiRex", "tirex"),
+)
 FOOTER = "Chỉ để tham khảo, không phải khuyến nghị đầu tư."
 SETUP = {True: "setup ✓", False: "setup ✗", None: "setup ?"}  # Candidate.entry_setup; None: not known yet
 SETUP_LEGEND = (
@@ -37,10 +51,10 @@ probability of buy (0 to 1) and its reason when it gave one. The candidate's fie
 
 {FIELDS}
 
-Write `text`: 3 to 6 sentences, plain text without Markdown or headings (the symbol, the score and every model's \
-answer are already printed above your text). Say why the models that answered buy favour the symbol, naming the data \
-points that support it (indicators, price and volume of the last bars), then the main risk visible in the same data, \
-with what the models that answered skip may see.
+Write `reasons`: the 2 or 3 strongest reasons in the data for the models' buy, strongest first, each one short \
+sentence, plain text without Markdown, bullets or numbering (the symbol, the score and the models that answered buy \
+are already printed above them). Name the data points behind each reason (indicators, price and volume of the last \
+bars).
 
 Use only the data given. Do not use or invent news, financials, events, other symbols, price targets or stop levels. \
 An indicator whose status is `unavailable` has no value, nor has a null: never guess it."""
@@ -60,16 +74,23 @@ type Answers = dict[str, dict[str, Answer]]  # symbol -> model_name -> answer
 
 
 class BuyCallText(Model):
-    text: str
+    reasons: list[str]
 
-    @field_validator("text")
+    @field_validator("reasons")
     @classmethod
-    def _not_blank(cls, value: str) -> str:
-        """A blank text fits the JSON schema, but is no reason: it fails here, so the stored reasons are used. A
+    def _not_blank(cls, value: list[str]) -> list[str]:
+        """Blank reasons fit the JSON schema, but are none: no reason left fails here, so the stored reasons are used;
+        past `REASONS` the weakest are dropped; a leading bullet or number goes (the message adds its own). A
         validator, not `Field(min_length=1)`: the JSON schema sent for structured output takes no bounds."""
-        if not value.strip():
-            raise ValueError("blank")
-        return value.strip()
+        reasons = [MARKER.sub("", reason).strip() for reason in value]
+        reasons = [reason for reason in reasons if reason]
+        if not reasons:
+            raise ValueError("no reason")
+        return reasons[:REASONS]
+
+
+def short(model_name: str) -> str:
+    return next((name for start, name in SHORT if model_name.startswith(start)), model_name)
 
 
 def buys(answers: dict[str, Answer]) -> int:
@@ -92,14 +113,14 @@ def overview(session: dt.date, candidates: list[Candidate], answers: Answers, mo
         line += f" · mua {buys(mine)}/{len(models)}"
         if missing := len(models) - len(mine):
             line += f", thiếu {missing}"
-        if buyers := [f"{model} {a.probability:.2f}" for model, a in sorted(mine.items()) if a.decision == Verdict.BUY]:
+        if buyers := [f"{short(m)} {a.probability:.2f}" for m, a in sorted(mine.items()) if a.decision == Verdict.BUY]:
             line += f" ({', '.join(buyers)})"
         lines.append(line)
     counts = dict.fromkeys(models, 0)
     for candidate in candidates:
         for model, answer in answers.get(candidate.symbol, {}).items():
             counts[model] += answer.decision == Verdict.BUY
-    lines += ["", "Số mã mua theo decider: " + " · ".join(f"{model} {n}" for model, n in counts.items())]
+    lines += ["", "Số mã mua theo decider: " + " · ".join(f"{short(model)} {n}" for model, n in counts.items())]
     lines += ["🟢 = có decider báo mua (con số: xác suất mua).", LEGEND, SETUP_LEGEND, FOOTER]
     return "\n".join(lines)
 
@@ -113,33 +134,41 @@ def buy_calls(
     model: str,
     log: Logger = logger,
 ) -> list[str]:
-    """One message per candidate that is a buy call, in the given order. The header (votes, every decider's answer) is
-    built here, so its numbers never come from the model; the model writes the reason. A model that gives no text is
-    logged and replaced by the reasons the deciders stored: a buy call is never dropped for it."""
+    """One message per candidate that is a buy call, in the given order: the symbol, the session, the score line, the
+    deciders that answered buy (highest probability first), then the strongest reasons as bullets. The header is built
+    here, so its numbers never come from the model; the model writes the reasons. A model that gives none is logged and
+    replaced by the reasons the deciders stored: a buy call is never dropped for it."""
     called = [c for c in candidates if is_buy_call(answers.get(c.symbol, {}))]
 
     def message(candidate: Candidate) -> str:
         mine = answers.get(candidate.symbol, {})
-        lines = [f"🟢 MUA {candidate.symbol} · phiên {session}"]
-        votes = f"{buys(mine)}/{len(models)} decider báo mua"
-        lines.append(f"Điểm {scored(candidate.score)} · {SETUP[candidate.entry_setup]} · {votes}")
-        for name in models:
-            answer = mine.get(name)
-            lines.append(f"{name}: {VERDICT[answer.decision]} {answer.probability:.2f}" if answer else f"{name}: —")
-        return "\n".join([*lines, "", reason(candidate, mine), "", FOOTER])
+        bought = sorted(((a.probability, short(m)) for m, a in mine.items() if a.decision == Verdict.BUY), reverse=True)
+        return "\n".join(
+            [
+                f"🟢 {candidate.symbol}",
+                f"{session:%d/%m/%Y}",
+                f"Điểm {scored(candidate.score)} · {SETUP[candidate.entry_setup]} · mua {buys(mine)}/{len(models)}",
+                " · ".join(f"{name} {probability:.2f}" for probability, name in bought),
+                *(f"• {line}" for line in reasons(candidate, mine)),
+            ]
+        )
 
-    def reason(candidate: Candidate, mine: dict[str, Answer]) -> str:
+    def reasons(candidate: Candidate, mine: dict[str, Answer]) -> list[str]:
         question = {
             "session": session.isoformat(),
             "candidate": candidate.model_dump(mode="json"),
             "answers": {name: answer._asdict() for name, answer in mine.items()},
         }
         try:
-            return provider.complete(model, WRITER, json.dumps(question), BuyCallText).answer.text
+            return provider.complete(model, WRITER, json.dumps(question), BuyCallText).answer.reasons
         except LLMError as error:  # its message never quotes the answer or the symbol: the log is public
             log.warning("a buy call goes out with the stored reasons: %s", error)
-            stored = [f"{name}: {answer.reason}" for name, answer in sorted(mine.items()) if answer.reason]
-            return "\n".join(["Lý do các decider đã lưu:", *stored]) if stored else "(Không có lý do: LLM lỗi.)"
+            stored = [  # the reasons of the buys only: a skip's reason argues against the call
+                f"{short(name)}: {answer.reason}"
+                for name, answer in sorted(mine.items())
+                if answer.reason and answer.decision == Verdict.BUY
+            ]
+            return stored or ["(Không có lý do: LLM lỗi.)"]
 
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         return list(pool.map(message, called))

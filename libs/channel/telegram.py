@@ -1,4 +1,5 @@
-"""A Telegram channel through the Bot API's `sendMessage`, as plain text (no `parse_mode`, so nothing to escape)."""
+"""A Telegram channel through the Bot API: `sendMessage` as plain text (no `parse_mode`, so nothing to escape), and
+`sendDocument` for a file."""
 
 import json
 import os
@@ -9,9 +10,9 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 
 from .base import Channel, ChannelError
 
-URL = "https://api.telegram.org/bot{token}/sendMessage"  # the token is in the URL: never log it
+URL = "https://api.telegram.org/bot{token}/{method}"  # the token is in the URL: never log it
 LIMIT = 4000  # characters of one message: the API takes 4096 "after entities parsing", the rest is margin
-PACE = 3  # seconds between two messages: a bot may send 20 a minute to one group
+PACE = 3  # seconds between two messages (a file is one): a bot may send 20 a minute to one group
 TIMEOUT = 30  # seconds
 RETRY_WAIT = 5  # seconds before the one retry, unless Telegram says how long (`parameters.retry_after`)
 MAX_RETRY_WAIT = 60  # a longer wait is not worth the job's time
@@ -52,9 +53,21 @@ class Telegram(Channel):
 
     def send(self, text: str) -> None:
         for piece in split(text):
-            time.sleep(max(0.0, self._next - time.monotonic()))
-            self._post(piece)
-            self._next = time.monotonic() + PACE
+            payload = {"chat_id": self.chat_id, "text": piece, "link_preview_options": {"is_disabled": True}}
+            self._paced("sendMessage", json=payload)
+
+    def send_file(self, name: str, content: bytes, caption: str) -> None:
+        """A document (up to 50 MB through the Bot API); the caption is plain text, at most 1024 characters."""
+        self._paced(
+            "sendDocument",
+            data={"chat_id": self.chat_id, "caption": caption},
+            files={"document": (name, content)},
+        )
+
+    def _paced(self, method: str, **request: object) -> None:
+        time.sleep(max(0.0, self._next - time.monotonic()))
+        self._post(method, **request)
+        self._next = time.monotonic() + PACE
 
     @retry(
         retry=retry_if_exception_type(TransientChannelError),
@@ -62,10 +75,9 @@ class Telegram(Channel):
         wait=wait_exception(lambda error: error.retry_after),
         reraise=True,
     )
-    def _post(self, text: str) -> None:
-        payload = {"chat_id": self.chat_id, "text": text, "link_preview_options": {"is_disabled": True}}
+    def _post(self, method: str, **request: object) -> None:
         try:
-            response = niquests.post(URL.format(token=self.token), json=payload, timeout=TIMEOUT)
+            response = niquests.post(URL.format(token=self.token, method=method), **request, timeout=TIMEOUT)
         except niquests.RequestException as error:
             raise TransientChannelError(f"telegram: {type(error).__name__}") from None  # its message has the URL
         try:

@@ -66,30 +66,26 @@ def test_store_writes_one_row_per_scored_symbol_with_the_weights(engine: Engine)
     assert sum(weight["max_points"] for weight in hpg.meta["weights"]) == 100
 
 
-def test_store_upserts_on_date_timeframe_and_symbol(engine: Engine) -> None:
-    """A rerun of the session overwrites the symbols it scores again; one that left the shortlist keeps its older row,
-    and the other timeframes of that date are untouched."""
+def test_a_rerun_replaces_the_rows_of_its_session_and_timeframe(engine: Engine) -> None:
+    """A rerun of the session rewrites the symbols it scores again and drops the one that left the shortlist; the
+    other timeframes of that date are untouched."""
     store(report(result("HPG", 70), result("AAM", 60)), engine)
     store(report(result("HPG", 50), timeframe=Timeframe.WEEKLY), engine)
     store(report(result("VCB", 80), result("HPG", 65)), engine)
     assert [(row.timeframe, row.symbol, row.score) for row in rankings(engine)] == [
-        (Timeframe.DAILY, "AAM", 60),  # stale: not in the rerun
-        (Timeframe.DAILY, "HPG", 65),
+        (Timeframe.DAILY, "HPG", 65),  # AAM, not in the rerun, is gone
         (Timeframe.DAILY, "VCB", 80),
         (Timeframe.WEEKLY, "HPG", 50),
     ]
 
 
 def test_a_rerun_that_drops_a_score_to_null_or_0_deletes_its_row(engine: Engine) -> None:
-    """HPG 70 -> 0 and AAM 60 -> null on a rerun: their rows go, even when nothing is left to upsert. VCB is absent from
-    the rerun and keeps its row; the weekly row of the same symbol is untouched."""
+    """HPG 70 -> 0 and AAM 60 -> null on a rerun: their rows go, even when nothing is left to upsert, and so does VCB,
+    absent from the rerun; the weekly row of the same symbol is untouched."""
     store(report(result("HPG", 70), result("AAM", 60), result("VCB", 50)), engine)
     store(report(result("HPG", 40), timeframe=Timeframe.WEEKLY), engine)
     store(report(result("HPG", 0), result("AAM", None)), engine)
-    assert [(row.timeframe, row.symbol, row.score) for row in rankings(engine)] == [
-        (Timeframe.DAILY, "VCB", 50),
-        (Timeframe.WEEKLY, "HPG", 40),
-    ]
+    assert [(row.timeframe, row.symbol, row.score) for row in rankings(engine)] == [(Timeframe.WEEKLY, "HPG", 40)]
     assert sessions(engine) == [DAY]  # recorded once by the three stores (overlapping runs, reruns)
 
 

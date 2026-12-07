@@ -34,7 +34,8 @@ def write_history(directory: Path, code: str, count: int = 70, end: dt.date = DA
 
 
 class Writer(LLMProvider):
-    """Writes "why <symbol>" for every symbol, or raises `fail` for the symbols in it; `calls` keeps the questions."""
+    """Writes the reasons "why <symbol>" and "also <symbol>" for every symbol, or raises `fail` for the symbols in it;
+    `calls` keeps the questions."""
 
     name = "fake"
 
@@ -48,4 +49,4 @@ class Writer(LLMProvider):
         symbol = question["candidate"]["symbol"]
         if symbol in self.fail:
             raise LLMError(f"no answer from {model}: finish_reason=length")
-        return Completion(schema(text=f"why {symbol}"), model, 10, 5)
+        return Completion(schema(reasons=[f"why {symbol}", f"also {symbol}"]), model, 10, 5)

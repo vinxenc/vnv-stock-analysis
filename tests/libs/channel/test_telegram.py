@@ -74,6 +74,21 @@ def test_a_long_text_goes_in_pieces_paced(calls: Calls, monkeypatch: pytest.Monk
     assert calls.slept == [0.0, PACE]
 
 
+def test_a_file_is_a_document_paced_like_a_message(calls: Calls, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("libs.channel.telegram.time.monotonic", lambda: 100.0)
+    calls.responses.extend([OK, OK])
+    channel = Telegram(TOKEN, "-1001")
+    channel.send("overview")
+    channel.send_file("vnv-2026-12-07.html", b"<html>", "Điểm 20 phiên")
+    assert calls[1] == {
+        "url": f"https://api.telegram.org/bot{TOKEN}/sendDocument",
+        "data": {"chat_id": "-1001", "caption": "Điểm 20 phiên"},
+        "files": {"document": ("vnv-2026-12-07.html", b"<html>")},
+        "timeout": 30,
+    }
+    assert calls.slept == [0.0, PACE]
+
+
 def test_split() -> None:
     assert split("a\nb\n\nc", limit=3) == ["a\nb", "\nc"]
     assert split("abcdefg\nh", limit=3) == ["abc", "def", "g\nh"]
