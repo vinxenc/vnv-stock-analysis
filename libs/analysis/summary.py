@@ -3,11 +3,20 @@ report."""
 
 from libs.analysis.models import AnalysisReport, SymbolResult, Theme
 
-# Lower bound of each band, highest first, with its mark (user, 2026-11-30; Phase 6 step 4). The messages are plain
-# text, so a band is an emoji. No band uses 🟢, the buy-call mark; light and dark green are 🟩 and 🌲, which read
-# apart.
-BANDS = ((80, "🟣"), (70, "🌲"), (60, "🟩"), (40, "🟡"), (20, "🔴"), (float("-inf"), "🔵"))
-LEGEND = "Màu điểm: 🟣 ≥80 · 🌲 70–80 · 🟩 60–70 · 🟡 40–60 · 🔴 20–40 · 🔵 <20"
+# Lower bound of each band, highest first, with its mark (user, 2026-11-30, Phase 6 step 4; split by 10 under 60 on
+# 2026-12-07, the colours of the HTML report). The messages are plain text, so a band is an emoji. No band uses 🟢, the
+# buy-call mark; light and dark green are 🟩 and 🌲, which read apart; 🟠 and 🟤 stand for light and dark brick.
+BANDS = (
+    (80, "🟣"),
+    (70, "🌲"),
+    (60, "🟩"),
+    (50, "🟡"),
+    (40, "🟠"),
+    (30, "🟤"),
+    (20, "🔴"),
+    (float("-inf"), "🔵"),
+)
+LEGEND = "Màu điểm: 🟣 ≥80 · 🌲 70–80 · 🟩 60–70 · 🟡 50–60 · 🟠 40–50 · 🟤 30–40 · 🔴 20–30 · 🔵 <20"
 
 
 def band(score: float) -> str:

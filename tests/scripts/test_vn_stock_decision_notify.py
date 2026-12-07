@@ -61,19 +61,22 @@ def test_sends_the_overview_then_each_buy_call_to_every_channel(decided: Path, e
         overview, call, fpt = channel.sent
         assert overview.splitlines()[2:5] == [
             "1. 🟢 HPG 🌲 71.5 · setup ? · mua 2/2 (a/model 0.70, b/model 0.62)",
-            "2. 🟢 FPT 🟡 45.0 · setup ? · mua 1/2 (a/model 0.56)",
-            "3. SSI 🟡 40.0 · setup ? · mua 0/2, thiếu 2",
+            "2. 🟢 FPT 🟠 45.0 · setup ? · mua 1/2 (a/model 0.56)",
+            "3. SSI 🟠 40.0 · setup ? · mua 0/2, thiếu 2",
         ]
-        assert call.startswith("🟢 MUA HPG · phiên 2026-11-10\n")
-        assert "why HPG" in call
-        assert "a/model: mua 0.56\nb/model: bỏ 0.20\n" in fpt
+        assert call.startswith("🟢 HPG\n10/11/2026\n")
+        assert "• why HPG" in call
+        assert "\na/model 0.56\n" in fpt
+        ((name, content, caption),) = channel.files  # the page, between the overview and the buy calls
+        assert name == "vnv-2026-11-10.html" and content.startswith(b"<!DOCTYPE html>")
+        assert caption == "📈 Điểm và số decider báo mua, 20 phiên đến 10/11/2026"
     assert len(writer.calls) == 2
 
 
 def test_a_failing_channel_fails_the_job_after_the_others_got_everything(decided: Path, engine: Engine) -> None:
     good = Fake("good")
     assert main(decided, engine, [Fake("bad", fail=True), good], Writer(), "x/model") == 1
-    assert len(good.sent) == 3
+    assert len(good.sent) == 3 and len(good.files) == 1
 
 
 def test_no_buy_call_asks_no_model(tmp_path: Path, engine: Engine) -> None:

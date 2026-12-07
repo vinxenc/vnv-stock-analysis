@@ -4,11 +4,12 @@ Usage: uv run python -m scripts.vn_stock_decision_notify [input_json] [--console
 Default: out/vn_stock_decision_input.json (what `vn_stock_decision_filter` wrote). Needs $DATABASE_URL, the channel's
 secrets ($TELEGRAM_BOT_TOKEN, $TELEGRAM_CHAT_ID), $OPENROUTER_API_KEY and $LLM_MODEL (the model that writes the buy
 calls' reasons, the same as the LLM decider's), all read before anything else. `--console` prints the messages instead
-of sending them: a local preview, never in the workflow (its log is public).
+of sending them, and writes the file under `out/`: a local preview, never in the workflow (its log is public).
 The candidates are the symbols scored `MIN_SCORE` or more, highest score first; the deciders are every `model_name` with
 a row in `vn_stock_decisions` for the session, less the RETIRED ones. The overview (`libs/decision/report.py`) goes out
-first, then one message per buy call (at least one decider answered buy; the message shows every decider's answer), in
-score order. No candidate: nothing is sent.
+first, then the HTML report of the last sessions as a file (`libs/decision/page.py`), then one message per buy call
+(at least one decider answered buy; the message shows the deciders that answered buy), in score order. No
+candidate: nothing is sent.
 A channel that fails does not stop the others, nor the later messages; the job fails at the end. A buy call whose
 reason the model could not write goes out with the deciders' stored reasons (a warning).
 Exit 0 = everything delivered (or no candidate), 1 = a channel failed, anything else = crash.
@@ -21,17 +22,17 @@ from pathlib import Path
 
 from sqlalchemy import Engine, select
 
-from libs.channel import Channel, Console, Telegram, send_all
+from libs.channel import Channel, Console, Telegram, send_all, send_file_all
 from libs.db import connect
 from libs.db.models import DecisionRecord
 from libs.decision.candidates import MIN_SCORE, read_input
+from libs.decision.history import RETIRED, SESSIONS, grid
+from libs.decision.page import render
 from libs.decision.report import Answer, Answers, buy_calls, is_buy_call, overview
 from libs.llm import LLMProvider, OpenRouter
 from libs.logger import Logger, LogxideLogger, job_summary
 
 logger = LogxideLogger("vn_stock_decision_notify")
-# Deciders removed from the workflow whose stored rows stay: a session notified again never counts them
-RETIRED = ("NeoQuasar/Kronos-base-hit10_20",)  # 2026-12-04 (PR #55)
 
 
 def main(
@@ -66,13 +67,16 @@ def main(
     with (engine or connect()).connect() as connection:
         for symbol, name, decision, probability, reason in connection.execute(query):
             answers.setdefault(symbol, {})[name] = Answer(decision, probability, reason)
+        page = render(grid(connection, data.session))
     models = sorted({name for mine in answers.values() for name in mine})
     failures = send_all(channels, overview(data.session, candidates, answers, models))
+    caption = f"📈 Điểm và số decider báo mua, {SESSIONS} phiên đến {data.session:%d/%m/%Y}"
+    failures += send_file_all(channels, f"vnv-{data.session}.html", page.encode(), caption)
     called = sum(is_buy_call(answers.get(c.symbol, {})) for c in candidates)
     for text in buy_calls(data.session, candidates, answers, models, provider, model) if called else []:
         failures += send_all(channels, text)
     # counts only: which symbols are calls is the channel's content, and the job log is public
-    line = f"notify of {data.session}: {len(candidates)} candidates, {len(models)} deciders, {called} buy calls"
+    line = f"notify of {data.session}: {len(candidates)} candidates, {len(models)} deciders, a page, {called} buy calls"
     line += f", to {', '.join(channel.name for channel in channels)}"
     job_summary(line + "\n")
     log.info("%s", line)

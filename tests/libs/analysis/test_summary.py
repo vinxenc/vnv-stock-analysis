@@ -24,7 +24,8 @@ def test_render_header_and_one_row_per_symbol_in_rank_order() -> None:
 
 @pytest.mark.parametrize(
     ("score", "mark"),
-    [(0, "🔵"), (19.9, "🔵"), (20, "🔴"), (39.9, "🔴"), (40, "🟡"), (59.9, "🟡"), (60, "🟩"), (69.9, "🟩")]
+    [(0, "🔵"), (19.9, "🔵"), (20, "🔴"), (29.9, "🔴"), (30, "🟤"), (39.9, "🟤"), (40, "🟠"), (49.9, "🟠")]
+    + [(50, "🟡"), (59.9, "🟡"), (60, "🟩"), (69.9, "🟩")]
     + [(70, "🌲"), (79.9, "🌲"), (80, "🟣"), (100, "🟣")],
 )
 def test_a_lower_bound_belongs_to_the_band_it_starts(score: float, mark: str) -> None:
