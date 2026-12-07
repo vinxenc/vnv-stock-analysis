@@ -108,8 +108,10 @@ def test_a_reason_the_model_cannot_write_falls_back_to_the_stored_ones(tmp_path:
     assert len(warnings) == 2
     assert "HPG" not in warnings[0]
     stored = {"HPG": {name: answer._replace(reason=None) for name, answer in ANSWERS["HPG"].items()}}
-    (text,) = buy_calls(DAY, listed[:1], stored, MODELS[:2], Writer(fail={"HPG"}), "x/model", Log())
+    stored["HPG"]["d/four"] = Answer(SKIP, 0.2, "giá dưới MA200")  # a skip's reason is never a buy-call bullet
+    (text,) = buy_calls(DAY, listed[:1], stored, MODELS, Writer(fail={"HPG"}), "x/model", Log())
     assert text.endswith("\n• (Không có lý do: LLM lỗi.)")
+    assert "MA200" not in text
 
 
 def test_a_blank_text_is_no_answer() -> None:

@@ -163,7 +163,11 @@ def buy_calls(
             return provider.complete(model, WRITER, json.dumps(question), BuyCallText).answer.reasons
         except LLMError as error:  # its message never quotes the answer or the symbol: the log is public
             log.warning("a buy call goes out with the stored reasons: %s", error)
-            stored = [f"{short(name)}: {answer.reason}" for name, answer in sorted(mine.items()) if answer.reason]
+            stored = [  # the reasons of the buys only: a skip's reason argues against the call
+                f"{short(name)}: {answer.reason}"
+                for name, answer in sorted(mine.items())
+                if answer.reason and answer.decision == Verdict.BUY
+            ]
             return stored or ["(Không có lý do: LLM lỗi.)"]
 
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
