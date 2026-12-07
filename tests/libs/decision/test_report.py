@@ -122,6 +122,7 @@ def test_a_blank_text_is_no_answer() -> None:
     assert answer.reasons == ["MACD cắt lên.", "a", "b"]  # blanks dropped, at most 3
     marked = BuyCallText.model_validate_json('{"reasons": ["• a", "- b", "2. c", "5 phiên tăng"]}')
     assert marked.reasons == ["a", "b", "c"]  # the model's own bullets and numbers go
-    assert BuyCallText.model_validate_json('{"reasons": ["5 phiên tăng"]}').reasons == ["5 phiên tăng"]
+    kept = BuyCallText.model_validate_json('{"reasons": ["5 phiên tăng", "1.5 lần khối lượng", "-0.5% ngày qua"]}')
+    assert kept.reasons == ["5 phiên tăng", "1.5 lần khối lượng", "-0.5% ngày qua"]  # numbers, not markers
     with pytest.raises(ValidationError):
-        BuyCallText.model_validate_json('{"reasons": ["• ", "1."]}')
+        BuyCallText.model_validate_json('{"reasons": ["• ", "1. ", "- "]}')

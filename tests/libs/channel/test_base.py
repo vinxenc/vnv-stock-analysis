@@ -20,6 +20,14 @@ def test_a_file_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pyt
     assert send_file_all([Console()], "x.html", b"<html>", "cap") == []
     assert (tmp_path / "out" / "x.html").read_bytes() == b"<html>"
     assert capsys.readouterr().out == "[out/x.html] cap\n\n"
+    (tmp_path / "out").chmod(0o500)  # read-only: the write fails
+    try:
+        assert send_file_all([Console(), good], "y.html", b"<html>", "cap") == [
+            "console: cannot write out/y.html: PermissionError"
+        ]
+    finally:
+        (tmp_path / "out").chmod(0o700)
+    assert good.files[-1] == ("y.html", b"<html>", "cap")  # the next channel still gets it
 
 
 def test_console_prints(capsys: pytest.CaptureFixture[str]) -> None:

@@ -60,6 +60,9 @@ class Console(Channel):
     def send_file(self, name: str, content: bytes, caption: str) -> None:
         """Writes it under `out/` (git-ignored) and prints where."""
         path = Path("out") / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        except OSError as error:  # a ChannelError, so the next channels still get the file
+            raise ChannelError(f"cannot write {path}: {type(error).__name__}") from None
         sys.stdout.write(f"[{path}] {caption}\n\n")
