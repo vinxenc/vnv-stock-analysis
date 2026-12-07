@@ -21,9 +21,9 @@ from libs.llm import LLMError, LLMProvider
 from libs.logger import Logger, LogxideLogger
 
 WORKERS = 8  # buy-call texts written at once
-# a bullet or a number the model put despite the prompt; a dash or a number only with a space after it, so 1.5 and -0.5
-# stay
-MARKER = re.compile(r"^\s*(?:[•*·]\s*|[-–]\s+|\d+[.)]\s+)")
+# a bullet or a number the model put despite the prompt; a dash or a number only with a space or nothing after it, so
+# 1.5 and -0.5 stay
+MARKER = re.compile(r"^\s*(?:[•*·]\s*|[-–](?:\s+|$)|\d+[.)](?:\s+|$))")
 REASONS = 3  # at most, strongest first
 # The short name of a decider in the messages, by the start of its `model_name`; any other keeps its full name
 SHORT = (

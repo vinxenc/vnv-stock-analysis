@@ -125,4 +125,4 @@ def test_a_blank_text_is_no_answer() -> None:
     kept = BuyCallText.model_validate_json('{"reasons": ["5 phiên tăng", "1.5 lần khối lượng", "-0.5% ngày qua"]}')
     assert kept.reasons == ["5 phiên tăng", "1.5 lần khối lượng", "-0.5% ngày qua"]  # numbers, not markers
     with pytest.raises(ValidationError):
-        BuyCallText.model_validate_json('{"reasons": ["• ", "1. ", "- "]}')
+        BuyCallText.model_validate_json('{"reasons": ["• ", "1. ", "- ", "-", "1."]}')  # markers alone
