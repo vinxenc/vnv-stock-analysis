@@ -5,7 +5,7 @@ web, so it opens offline on a phone. Building it needs no database: the caller g
 from html import escape
 
 from libs.analysis.summary import BANDS, band
-from libs.decision.history import Grid, Row
+from libs.decision.history import Grid
 from libs.decision.report import FOOTER
 
 INK, WHITE = "#1b1b1b", "#fff"
@@ -20,7 +20,7 @@ COLOURS = {
     "🔴": ("#9b1c1c", WHITE),  # dark red
     "🔵": ("#6cb8f6", INK),
 }
-GREENS = ("#eef6ec", "#cfe9c6", "#a8d48a", "#7cc06a", "#4fae4f", "#2f9a3f", "#1f7f33", "#14652a")  # by buy votes
+GREENS = ("#cfe9c6", "#a8d48a", "#7cc06a", "#4fae4f", "#2f9a3f", "#1f7f33", "#14652a")  # by buy votes
 TREND_SESSIONS = 5  # the session's score against the mean of this many sessions before it
 TREND_POINTS = 3  # the change that earns an arrow
 CHART = "https://www.tradingview.com/chart/?symbol=HOSE:{symbol}"
@@ -81,7 +81,7 @@ def vote_cell(buys: int, cut: str) -> str:
     """One bar per buy, darker with more; no bar when no decider answered buy."""
     if not buys:
         return f'<td class="e{cut}"></td>'
-    style = f"background:{GREENS[min(buys, len(GREENS) - 1)]};color:{WHITE if buys >= 4 else INK}"
+    style = f"background:{GREENS[min(buys, len(GREENS)) - 1]};color:{WHITE if buys >= 4 else INK}"
     return f'<td class="c v{cut}" style="{style}">{"▮" * buys}</td>'
 
 
@@ -90,19 +90,12 @@ def table(grid: Grid, cells: list[list[str]]) -> str:
     days = "".join(f"<th{' class=cut' if day in grid.rescored else ''}>{day:%d/%m}</th>" for day in grid.sessions)
     head = f'<tr><th>STT</th><th class="l">Mã</th><th></th><th></th>{days}</tr>'
     body = "".join(
-        f"<tr>{left(rank, row)}{''.join(mine)}</tr>"
+        f'<tr><td>{rank}</td><td class="l b">{escape(row.symbol)}</td><td>{trend(row.scores)}</td>'
+        f'<td><a href="{escape(CHART.format(symbol=row.symbol))}" target="_blank" rel="noopener">↗</a></td>'
+        f"{''.join(mine)}</tr>"
         for rank, (row, mine) in enumerate(zip(grid.rows, cells, strict=True), 1)
     )
     return f'<div class="wrap"><table><thead>{head}</thead><tbody>{body}</tbody></table></div>'
-
-
-def left(rank: int, row: Row) -> str:
-    symbol = escape(row.symbol)
-    link = escape(CHART.format(symbol=row.symbol))
-    return (
-        f'<td>{rank}</td><td class="l b">{symbol}</td><td>{trend(row.scores)}</td>'
-        f'<td><a href="{link}" target="_blank" rel="noopener">↗</a></td>'
-    )
 
 
 def render(grid: Grid) -> str:

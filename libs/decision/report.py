@@ -137,7 +137,7 @@ def buy_calls(
 
     def message(candidate: Candidate) -> str:
         mine = answers.get(candidate.symbol, {})
-        bought = sorted((a.probability, short(m)) for m, a in mine.items() if a.decision == Verdict.BUY)[::-1]
+        bought = sorted(((a.probability, short(m)) for m, a in mine.items() if a.decision == Verdict.BUY), reverse=True)
         return "\n".join(
             [
                 f"🟢 {candidate.symbol}",

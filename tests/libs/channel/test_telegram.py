@@ -83,7 +83,7 @@ def test_a_file_is_a_document_paced_like_a_message(calls: Calls, monkeypatch: py
     assert calls[1] == {
         "url": f"https://api.telegram.org/bot{TOKEN}/sendDocument",
         "data": {"chat_id": "-1001", "caption": "Điểm 20 phiên"},
-        "files": {"document": ("vnv-2026-12-07.html", b"<html>", "text/html")},
+        "files": {"document": ("vnv-2026-12-07.html", b"<html>")},
         "timeout": 30,
     }
     assert calls.slept == [0.0, PACE]

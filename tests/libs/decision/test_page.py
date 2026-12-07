@@ -38,7 +38,7 @@ def test_a_score_takes_the_colour_of_its_printed_number() -> None:
 def test_a_vote_is_one_bar_per_buy() -> None:
     assert vote_cell(0, " cut") == '<td class="e cut"></td>'
     three = vote_cell(3, "")
-    assert ">▮▮▮</td>" in three and GREENS[3] in three and "color:#1b1b1b" in three
+    assert ">▮▮▮</td>" in three and GREENS[2] in three and "color:#1b1b1b" in three
     assert GREENS[-1] in vote_cell(9, "") and "color:#fff" in vote_cell(9, "")
 
 

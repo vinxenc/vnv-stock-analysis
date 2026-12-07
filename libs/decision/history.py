@@ -47,14 +47,14 @@ def grid(connection: Connection, session: dt.date, top: int = TOP, sessions: int
         .order_by(Ranking.score.desc().nulls_last(), Ranking.turnover.desc())
         .limit(top)
     ).all()
-    scores = dict(
-        ((day, symbol), score)
+    scores = {
+        (day, symbol): score
         for day, symbol, score in connection.execute(
             select(Ranking.date, Ranking.symbol, Ranking.score).where(
                 daily, Ranking.date.in_(days), Ranking.symbol.in_(symbols)
             )
         )
-    )
+    }
     # one set of weights per session: a rerun can leave rows of an older one (`Ranking`), so the highest as text wins
     # (jsonb prints its keys in one order, so equal weights print the same)
     weights = connection.execute(
@@ -64,8 +64,8 @@ def grid(connection: Connection, session: dt.date, top: int = TOP, sessions: int
         .order_by(Ranking.date)
     ).all()
     rescored = {day for (_, before), (day, meta) in pairwise(weights) if meta != before}
-    votes = dict(
-        ((day, symbol), buys)
+    votes = {
+        (day, symbol): buys
         for day, symbol, buys in connection.execute(
             select(DecisionRecord.date, DecisionRecord.symbol, func.count())
             .where(
@@ -76,7 +76,7 @@ def grid(connection: Connection, session: dt.date, top: int = TOP, sessions: int
             )
             .group_by(DecisionRecord.date, DecisionRecord.symbol)
         )
-    )
+    }
     rows = [
         Row(
             symbol,

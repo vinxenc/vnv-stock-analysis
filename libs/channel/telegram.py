@@ -2,7 +2,6 @@
 `sendDocument` for a file."""
 
 import json
-import mimetypes
 import os
 import time
 
@@ -62,7 +61,7 @@ class Telegram(Channel):
         self._paced(
             "sendDocument",
             data={"chat_id": self.chat_id, "caption": caption},
-            files={"document": (name, content, mimetypes.guess_type(name)[0])},
+            files={"document": (name, content)},
         )
 
     def _paced(self, method: str, **request: object) -> None:
