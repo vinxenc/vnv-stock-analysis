@@ -51,8 +51,8 @@ class PriceSyncHistory(SQLModel, table=True):
 
 class Ranking(SQLModel, table=True):
     """The scores of one screened session, one row per timeframe and symbol: `out/vn_stock_analysis.json` kept for
-    good (the artifact expires after 7 days). Upserted by `vn_stock_analyze.store`. No rank column: a rerun can leave
-    rows of symbols that left the shortlist, so the order is read from the scores (`score DESC NULLS LAST, turnover
+    good (the artifact expires after 7 days). Written by `vn_stock_analyze.store`, which replaces a session's rows on a
+    rerun (since 2026-12-07). No rank column: the order is read from the scores (`score DESC NULLS LAST, turnover
     DESC`)."""
 
     __tablename__ = "vn_stock_rankings"

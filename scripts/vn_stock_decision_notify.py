@@ -7,7 +7,8 @@ calls' reasons, the same as the LLM decider's), all read before anything else. `
 of sending them, and writes the file under `out/`: a local preview, never in the workflow (its log is public).
 The candidates are the symbols scored `MIN_SCORE` or more, highest score first; the deciders are every `model_name` with
 a row in `vn_stock_decisions` for the session, less the RETIRED ones. The overview (`libs/decision/report.py`) goes out
-first, then the HTML report of the last sessions as a file (`libs/decision/page.py`), then one message per buy call
+first, then the HTML report of the last sessions as a file (`libs/decision/page.py`; one that cannot be built is a
+failure of its own, the messages still go out), then one message per buy call
 (at least one decider answered buy; the message shows the deciders that answered buy), in score order. No
 candidate: nothing is sent.
 A channel that fails does not stop the others, nor the later messages; the job fails at the end. A buy call whose
@@ -64,14 +65,19 @@ def main(
         DecisionRecord.reason,
     ).where(DecisionRecord.date == data.session, DecisionRecord.model_name.not_in(RETIRED))
     answers: Answers = {}
-    with (engine or connect()).connect() as connection:
+    engine = engine or connect()
+    with engine.connect() as connection:
         for symbol, name, decision, probability, reason in connection.execute(query):
             answers.setdefault(symbol, {})[name] = Answer(decision, probability, reason)
-        page = render(grid(connection, data.session))
     models = sorted({name for mine in answers.values() for name in mine})
     failures = send_all(channels, overview(data.session, candidates, answers, models))
-    caption = f"📈 Điểm và số decider báo mua, {SESSIONS} phiên đến {data.session:%d/%m/%Y}"
-    failures += send_file_all(channels, f"vnv-{data.session}.html", page.encode(), caption)
+    try:  # after the overview, and never in the way of the buy calls
+        with engine.connect() as connection:
+            page = render(grid(connection, data.session)).encode()
+        caption = f"📈 Điểm và số decider báo mua, {SESSIONS} phiên đến {data.session:%d/%m/%Y}"
+        failures += send_file_all(channels, f"vnv-{data.session}.html", page, caption)
+    except Exception as error:  # its message may quote symbols (SQL parameters): the log is public, the type only
+        failures.append(f"page: {type(error).__name__}")
     called = sum(is_buy_call(answers.get(c.symbol, {})) for c in candidates)
     for text in buy_calls(data.session, candidates, answers, models, provider, model) if called else []:
         failures += send_all(channels, text)

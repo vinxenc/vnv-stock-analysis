@@ -37,14 +37,15 @@ def rank(engine: Engine, *rows: tuple[dt.date, str, float, dict]) -> None:
         )
 
 
-def decide(engine: Engine, *rows: tuple[dt.date, str, str, str]) -> None:
+def decide(engine: Engine, *rows: tuple[dt.date, str, str, str], version: int = 4) -> None:
+    """LLM answers, by default of the first prompt of the 20-session question."""
     with engine.begin() as connection:
         upsert(
             connection,
             DecisionRecord,
             [
                 {"date": day, "symbol": symbol, "model_name": model, "decider": "llm", "decision": decision}
-                | {"probability": 0.5, "input": {}}
+                | {"probability": 0.5, "input": {"prompt_version": version}}
                 for day, symbol, model, decision in rows
             ],
         )
@@ -71,6 +72,7 @@ def test_the_top_symbols_of_the_session_with_their_scores_and_votes_over_the_las
         (D2, "FPT", "a/m", "skip"),
         (D3, "SSI", "a/m", "buy"),  # not in the top 2
     )
+    decide(engine, (D2, "FPT", "c/m", "buy"), version=3)  # the 5-session question: not counted
     with engine.connect() as connection:
         result = grid(connection, D3, top=2, sessions=2)
     assert result.sessions == [D2, D3]

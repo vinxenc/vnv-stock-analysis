@@ -67,7 +67,8 @@ def test_sends_the_overview_then_each_buy_call_to_every_channel(decided: Path, e
         assert call.startswith("🟢 HPG\n10/11/2026\n")
         assert "• why HPG" in call
         assert "\na/model 0.56\n" in fpt
-        ((name, content, caption),) = channel.files  # the page, between the overview and the buy calls
+        assert channel.order == ["text", "file", "text", "text"]  # the page, between the overview and the buy calls
+        ((name, content, caption),) = channel.files
         assert name == "vnv-2026-11-10.html" and content.startswith(b"<!DOCTYPE html>")
         assert caption == "📈 Điểm và số decider báo mua, 20 phiên đến 10/11/2026"
     assert len(writer.calls) == 2
@@ -77,6 +78,27 @@ def test_a_failing_channel_fails_the_job_after_the_others_got_everything(decided
     good = Fake("good")
     assert main(decided, engine, [Fake("bad", fail=True), good], Writer(), "x/model") == 1
     assert len(good.sent) == 3 and len(good.files) == 1
+
+
+def test_a_page_that_cannot_be_built_never_stops_the_messages(
+    decided: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: object) -> None:
+        raise ValueError("HPG")
+
+    monkeypatch.setattr(notify, "grid", broken)
+    channel, warnings = Fake("a"), []
+
+    class Log:
+        def info(self, msg: str, *args: object) -> None:
+            pass
+
+        def warning(self, msg: str, *args: object) -> None:
+            warnings.append(msg % args)
+
+    assert main(decided, engine, [channel], Writer(), "x/model", Log()) == 1
+    assert channel.order == ["text", "text", "text"]  # the overview and both buy calls
+    assert warnings == ["not delivered: page: ValueError"]  # the type only, never the message
 
 
 def test_no_buy_call_asks_no_model(tmp_path: Path, engine: Engine) -> None:

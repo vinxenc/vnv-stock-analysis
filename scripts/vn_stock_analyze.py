@@ -46,11 +46,11 @@ def read_listed_dates(path: Path = SYMBOLS_CSV) -> dict[str, dt.date]:
 
 
 def store(report: AnalysisReport, engine: Engine) -> None:
-    """Upsert one row per symbol with a score above 0, keyed on (date, timeframe, symbol): a rerun overwrites the
-    symbols it scores again. Insufficient data (null) and 0 points are not stored (the JSON and summary keep them), and
-    a rerun that drops a symbol to null or 0 deletes its older row. Symbols absent from the report keep theirs. The
-    same transaction records `report.as_of` in the screen history, also when no symbol has a score: the session is done
-    only once its ranking is stored."""
+    """Replace the session's rows of the report's timeframe with one row per symbol with a score above 0: a rerun
+    leaves no row of a symbol that left the shortlist or dropped to null or 0 (2026-12-07: the HTML report reads the
+    top symbols from the table; before, those kept their older row). Insufficient data (null) and 0 points are not
+    stored (the JSON and summary keep them). The same transaction records `report.as_of` in the screen history, also
+    when no symbol has a score: the session is done only once its ranking is stored."""
     meta = scoring.metadata()
     rows = [
         {
@@ -68,13 +68,8 @@ def store(report: AnalysisReport, engine: Engine) -> None:
         for result in report.symbols
         if result.score  # None (insufficient data) or 0
     ]
-    unscored = [result.symbol for result in report.symbols if not result.score]
     with engine.begin() as connection:
-        connection.execute(
-            delete(Ranking).where(
-                Ranking.date == report.as_of, Ranking.timeframe == report.timeframe, Ranking.symbol.in_(unscored)
-            )
-        )
+        connection.execute(delete(Ranking).where(Ranking.date == report.as_of, Ranking.timeframe == report.timeframe))
         if rows:
             upsert(connection, Ranking, rows)
         connection.execute(insert(ScreenHistory).values(date=report.as_of).on_conflict_do_nothing())

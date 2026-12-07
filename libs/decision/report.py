@@ -5,6 +5,7 @@ needs no database and no network: the caller gives the answers and the provider.
 
 import datetime as dt
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
@@ -20,6 +21,7 @@ from libs.llm import LLMError, LLMProvider
 from libs.logger import Logger, LogxideLogger
 
 WORKERS = 8  # buy-call texts written at once
+MARKER = re.compile(r"^\s*(?:[•\-*·–]|\d+[.)])\s*")  # a bullet or a number the model put despite the prompt
 REASONS = 3  # at most, strongest first
 # The short name of a decider in the messages, by the start of its `model_name`; any other keeps its full name
 SHORT = (
@@ -76,9 +78,10 @@ class BuyCallText(Model):
     @classmethod
     def _not_blank(cls, value: list[str]) -> list[str]:
         """Blank reasons fit the JSON schema, but are none: no reason left fails here, so the stored reasons are used;
-        past `REASONS` the weakest are dropped. A validator, not `Field(min_length=1)`: the JSON schema sent for
-        structured output takes no bounds."""
-        reasons = [reason.strip() for reason in value if reason.strip()]
+        past `REASONS` the weakest are dropped; a leading bullet or number goes (the message adds its own). A
+        validator, not `Field(min_length=1)`: the JSON schema sent for structured output takes no bounds."""
+        reasons = [MARKER.sub("", reason).strip() for reason in value]
+        reasons = [reason for reason in reasons if reason]
         if not reasons:
             raise ValueError("no reason")
         return reasons[:REASONS]

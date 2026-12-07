@@ -28,9 +28,10 @@ def test_trend(scores: list[float | None], arrow: str) -> None:
     assert f'class="{arrow}"' in trend(scores)
 
 
-def test_a_score_takes_the_colour_of_its_printed_number() -> None:
-    assert score_cell(79.6, "") == '<td class="c" style="background:#a99cf5;color:#1b1b1b">80</td>'  # purple
-    assert score_cell(29.5, "") == '<td class="c" style="background:#c0583f;color:#fff">30</td>'  # dark brick
+def test_a_score_takes_the_band_the_message_gives_it() -> None:
+    assert score_cell(79.96, "") == '<td class="c" style="background:#a99cf5;color:#1b1b1b">80</td>'  # purple, 🟣 80.0
+    assert score_cell(59.6, "") == '<td class="c" style="background:#fde7a6;color:#1b1b1b">59</td>'  # yellow, 🟡 59.6
+    assert score_cell(30.04, "") == '<td class="c" style="background:#c0583f;color:#fff">30</td>'  # dark brick
     assert score_cell(25, "") == '<td class="c" style="background:#9b1c1c;color:#fff">25</td>'  # dark red
     assert score_cell(0, " cut") == '<td class="c cut" style="background:#6cb8f6;color:#1b1b1b">0</td>'  # blue
 

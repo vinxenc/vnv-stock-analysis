@@ -2,6 +2,7 @@
 votes over the sessions up to it, from `vn_stock_rankings` and `vn_stock_decisions`."""
 
 import datetime as dt
+from collections import Counter
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -9,6 +10,7 @@ from sqlalchemy import Connection, Text, cast, func, select
 
 from libs.analysis.models import Timeframe
 from libs.db.models import DecisionRecord, Price, Ranking
+from libs.decision.measure import asks_top20_20
 from libs.decision.models import Verdict
 
 TOP = 40  # symbols, by the session's score
@@ -22,7 +24,7 @@ RETIRED = ("NeoQuasar/Kronos-base-hit10_20", "NeoQuasar/Kronos-base")
 class Row:
     symbol: str
     scores: list[float]  # one per session; 0 when not scored (user, 2026-12-07)
-    votes: list[int]  # deciders that answered buy, one per session; 0 when none answered
+    votes: list[int]  # deciders that answered buy to the 20-session question, one per session; 0 when none did
 
 
 @dataclass(frozen=True)
@@ -38,8 +40,8 @@ def grid(connection: Connection, session: dt.date, top: int = TOP, sessions: int
     daily = Ranking.timeframe == Timeframe.DAILY
     days = sorted(
         connection.scalars(
-            select(Price.date).where(Price.date <= session).distinct().order_by(Price.date.desc())
-        ).fetchmany(sessions)
+            select(Price.date).where(Price.date <= session).distinct().order_by(Price.date.desc()).limit(sessions)
+        )
     )
     symbols = connection.scalars(
         select(Ranking.symbol)
@@ -64,24 +66,31 @@ def grid(connection: Connection, session: dt.date, top: int = TOP, sessions: int
         .order_by(Ranking.date)
     ).all()
     rescored = {day for (_, before), (day, meta) in pairwise(weights) if meta != before}
-    votes = {
-        (day, symbol): buys
-        for day, symbol, buys in connection.execute(
-            select(DecisionRecord.date, DecisionRecord.symbol, func.count())
-            .where(
+    # only the answers to the 20-session question (`measure.asks_top20_20`, as the decision report): the older ones
+    # answered +3% in 5 sessions on other candidates
+    votes = Counter(
+        (day, symbol)
+        for day, symbol, decider, name, version in connection.execute(
+            select(
+                DecisionRecord.date,
+                DecisionRecord.symbol,
+                DecisionRecord.decider,
+                DecisionRecord.model_name,
+                DecisionRecord.input["prompt_version"].as_integer(),
+            ).where(
                 DecisionRecord.date.in_(days),
                 DecisionRecord.symbol.in_(symbols),
                 DecisionRecord.decision == Verdict.BUY,
                 DecisionRecord.model_name.not_in(RETIRED),
             )
-            .group_by(DecisionRecord.date, DecisionRecord.symbol)
         )
-    }
+        if asks_top20_20(decider, name, version)
+    )
     rows = [
         Row(
             symbol,
             [scores.get((day, symbol), 0.0) for day in days],
-            [votes.get((day, symbol), 0) for day in days],
+            [votes[day, symbol] for day in days],
         )
         for symbol in symbols
     ]

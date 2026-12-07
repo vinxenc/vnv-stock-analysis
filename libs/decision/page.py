@@ -71,10 +71,11 @@ def trend(scores: list[float]) -> str:
 
 
 def score_cell(score: float, cut: str) -> str:
-    """The score as printed, on the colour of the band of the printed number (79.6 prints 80, purple)."""
-    shown = round(score)
-    background, text = COLOURS[band(shown)]
-    return f'<td class="c{cut}" style="background:{background};color:{text}">{shown}</td>'
+    """The score in the band the messages give it (`summary.scored`: the band of the score to one decimal), printed
+    without its decimal: 59.6 prints 59 in yellow, as the message's 🟡 59.6; 79.96 prints 80 in purple."""
+    tenth = round(score, 1)
+    background, text = COLOURS[band(tenth)]
+    return f'<td class="c{cut}" style="background:{background};color:{text}">{int(tenth)}</td>'
 
 
 def vote_cell(buys: int, cut: str) -> str:
@@ -116,7 +117,8 @@ trước (lệch ≥ {TREND_POINTS} điểm) · ↗: biểu đồ TradingView</p
 <h2>Điểm</h2>
 {table(grid, scores)}
 <h2>Số decider báo mua</h2>
-<p>Mỗi vạch ▮ = 1 decider báo mua; không vạch = không decider nào báo mua hoặc chưa có quyết định.</p>
+<p>Mỗi vạch ▮ = 1 decider báo mua (chỉ câu hỏi 20 phiên); không vạch = không decider nào báo mua hoặc chưa có \
+quyết định.</p>
 {table(grid, votes)}
 <footer>{FOOTER}</footer>
 </body></html>
