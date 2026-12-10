@@ -1,0 +1,118 @@
+import datetime as dt
+from typing import NamedTuple
+
+import pytest
+
+from libs.decision.exit_rule import (
+    ARRIVAL,
+    VOLUME_SESSIONS,
+    distribution_days,
+    paired,
+    sale,
+)
+from libs.decision.outcome import HORIZON
+
+T = VOLUME_SESSIONS  # the call's session: enough bars before it for a volume average
+
+
+class Bar(NamedTuple):
+    open: float
+    close: float
+    volume: int
+
+
+def flat(n: int = T + HORIZON + 1) -> list[Bar]:
+    return [Bar(10.0, 10.0, 1000) for _ in range(n)]
+
+
+def fall(bars: list[Bar], d: int, change: float = -0.04, volume: int = 2000) -> None:
+    """Make bars[d] close `change` below bars[d - 1], on `volume`; the bars after keep the new level."""
+    level = bars[d - 1].close * (1 + change)
+    bars[d] = Bar(bars[d - 1].close, level, volume)
+    for n in range(d + 1, len(bars)):
+        bars[n] = Bar(level, level, bars[n].volume)
+
+
+def test_distribution_day_needs_the_fall_and_the_volume() -> None:
+    bars = flat()
+    fall(bars, T + 1)  # -4% on twice the volume
+    fall(bars, T + 4, change=-0.02)  # too small a fall
+    fall(bars, T + 7, volume=1400)  # too little volume: under 1.5x the average (which includes the day)
+    fall(bars, T + 10, change=-0.031, volume=1800)  # just past both bounds (1.5x the average is 1740)
+    days = distribution_days(bars)
+    assert [d - T for d, is_day in enumerate(days) if is_day] == [1, 10]
+
+
+def test_no_distribution_day_before_a_whole_volume_window_or_on_zero_volume() -> None:
+    bars = flat()
+    fall(bars, 5)
+    assert not any(distribution_days(bars)[:VOLUME_SESSIONS])
+    quiet = [Bar(10.0, 10.0, 0) for _ in range(T + 2)]
+    quiet[-1] = Bar(10.0, 9.0, 0)
+    assert not any(distribution_days(quiet))
+
+
+def test_hold_sells_at_the_close_of_t_plus_horizon() -> None:
+    bars = flat()
+    bars[T + HORIZON] = Bar(10.0, 11.0, 1000)
+    got = sale(bars, T)
+    assert got == (HORIZON, 11.0, "hold", None, False)
+    assert got.strategy_return(bars[T + 1].open) == pytest.approx(0.1)
+
+
+def test_take_profit_sells_at_the_next_open() -> None:
+    bars = flat()
+    bars[T + 5] = Bar(10.0, 11.6, 1000)  # +16% from the entry (10.0) on a close
+    bars[T + 6] = Bar(11.2, 11.0, 1000)
+    assert sale(bars, T) == (6, 11.2, "take_profit", 5, False)
+    assert sale(bars, T, take_profit=False).reason == "hold"
+
+
+def test_a_signal_before_the_shares_arrive_sells_at_the_close_of_t_plus_arrival() -> None:
+    bars = flat()
+    bars[T + 1] = Bar(10.0, 12.0, 1000)
+    bars[T + ARRIVAL] = Bar(11.0, 11.6, 1000)
+    assert sale(bars, T) == (ARRIVAL, 11.6, "take_profit", 1, False)
+
+
+def test_distribution_phase_needs_two_days_within_five_sessions_from_t_plus_1() -> None:
+    bars = flat()
+    fall(bars, T)  # on t: does not count
+    fall(bars, T + 4)  # within 5 sessions of t, but alone after t+1
+    fall(bars, T + 10)  # 6 sessions after t+4: too far
+    fall(bars, T + 14)  # 4 sessions after t+10: the phase starts at its close
+    got = sale(bars, T)
+    assert (got.session, got.reason, got.signal) == (15, "distribution", 14)
+    assert got.price == bars[T + 15].open
+    assert sale(bars, T, distribution=False).reason == "hold"
+
+
+def test_a_signal_on_t_plus_horizon_moves_nothing_and_a_floor_open_is_flagged() -> None:
+    bars = flat()
+    bars[T + HORIZON] = Bar(10.0, 11.6, 1000)
+    assert sale(bars, T).reason == "hold"
+    bars = flat()
+    bars[T + 5] = Bar(10.0, 11.6, 1000)
+    bars[T + 6] = Bar(10.79, 10.8, 1000)  # -7% from 11.6: the floor
+    assert sale(bars, T).at_floor
+
+
+def test_sale_refuses_a_short_window() -> None:
+    with pytest.raises(ValueError, match="before t"):
+        sale(flat(T + HORIZON), T)
+
+
+def test_paired_t_stat_over_whole_blocks() -> None:
+    start = dt.date(2026, 1, 1)
+    per_session = {start + dt.timedelta(days=n): [0.01 * (n // HORIZON + 1), 0.0] for n in range(2 * HORIZON + 5)}
+    per_session[start - dt.timedelta(days=1)] = []  # a session without calls is left out
+    got = paired(per_session)
+    assert (got.sessions, got.blocks) == (2 * HORIZON + 5, 2)
+    assert got.block_mean == pytest.approx(0.0075)  # the short last block (0.015) only in the mean of the sessions
+    assert got.mean > got.block_mean
+    assert got.t == pytest.approx(0.0075 / (0.0035355 / 2**0.5), rel=1e-3)
+
+
+def test_paired_without_spread_has_no_t_stat() -> None:
+    assert paired({dt.date(2026, 1, 1): [0.01]}).t is None
+    assert paired({}).blocks == 0

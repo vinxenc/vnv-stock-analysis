@@ -26,12 +26,12 @@ The system only recommends buys; whoever buys manages the sale (user, 2026-11-30
 ### 2. Strategy return
 - [ ] The strategy return per call: the exit rule applied to the daily bars from the open of t+1, against holding to t+20. The sale price must be one an order could get: a signal is known only once its close is printed, so it sells at the **open of the next session**; a signal on t+1 or t+2 sells at the close of t+3, the first price after the shares arrive. With no exit before, the sale at the **close of t+20** is fixed in advance: a signal first seen at the close of t+20 or later never moves it to t+21. Holding to t+20 sells at the close of t+20 too, as the label does. A −7% stop on the daily close did not help in the exploration (its script and numbers were not kept). The +15% signal: the close of a session d from t+1 is at least 15% above the entry (the open of t+1); the sale is then at the open of d+1, below +15% if it gaps down. The test, fixed before it runs (user, 2026-12-10):
   - [ ] **Population: the historical candidates**, not the buys: about 11 `buy` rows are stored and none since the forward test restarted (2026-12-04). Every row of the feature panel (`research/export_features.py`, today's scoring table) with `score >= MIN_SCORE` (30) and a `fwd_return_20`, which already leaves out a window with a one-day move beyond `outcome.MAX_MOVE` (an unrepaired ex-rights date). Run on a new CSV (`out/features_step7.csv`), never over the production one. Reported apart, for reference: the candidates with `entry_setup = 1`, the ones the deciders are told to prefer.
-  - [ ] **First, before any return: how often each signal fires.** The share of the holds in which the +15% signal, the distribution phase and either one would sell before t+20, by quarter. It does not read a return against the hold, so it does not spoil the test; a rule that almost never fires (or always does) is reported as such before the returns.
+  - [x] **First, before any return: how often each signal fires** (2026-12-10, see "Results"). The share of the holds in which the +15% signal, the distribution phase and either one would sell before t+20, by quarter. It does not read a return against the hold, so it does not spoil the test; a rule that almost never fires (or always does) is reported as such before the returns.
   - [ ] **The measure:** per call, the paired difference `strategy return − hold return` (both bought at the open of t+1; costs cancel, one round trip each). Per session, the mean over its calls; then the mean of the sessions in each block of 20 consecutive sessions, and the t-stat over those blocks (the holds of one block barely reach the next). Also the median of the paired differences, the share of calls where the strategy did better, the 5th percentile of both returns, and the split by regime (equal-weight index above its 50-session average, `measure.regimes`), as Phase 6 reports.
   - [ ] **Three legs**, the primary first: both signals (the rule of "Decisions"); +15% only; distribution phase only. Only the primary decides; the two legs say which signal does the work.
   - [ ] **Hold-out:** the sessions from 2026-09-01 are looked at once, after the earlier sessions, as in Phase 3. **Pass:** on the sessions before 2026-09-01, the primary's mean paired difference is above 0 with a block t-stat ≥ 2, and on the hold-out its mean is above 0 (about 3 blocks there: no t-stat). **Fail:** holding to t+20 stays the advice; a changed rule is a new configuration, listed in "Results", and gets no second look at the hold-out. Not a clean hold-out: Phase 6's exploration saw every row up to 2026-11-27 (its −7% stop included), but this rule never ran on them; the split only keeps a changed rule from being fitted on the sessions that judge it.
   - [ ] **Limits, reported with the numbers:** a sale at the open of a session that opens at the floor might not fill (assumed filled; the count is reported); a cash dividend under `MAX_MOVE` on an unrepaired ex-rights date before 2026-11-20 can look like a fall (to repair first if needed: `SESSIONS=<first ex-date>..<newest session> uv run python -m scripts.vn_stock_dividend_history`, see [phase-1-sql-screens.md](phase-1-sql-screens.md) Notes).
-  - [ ] **Code:** the per-session distribution day, the phase and the sale of one call in `libs/decision/exit_rule.py` (pure functions on a symbol's bars, tests with the 95% gate; the daily report can reuse them if the rule passes); the run in `research/exit_rule.py`, committed with its output summary in "Results", never kept outside the repository.
+  - [x] **Code** (2026-12-10): the per-session distribution day, the phase and the sale of one call in `libs/decision/exit_rule.py` (pure functions on a symbol's bars, tests with the 95% gate; the daily report can reuse them if the rule passes); the run in `research/exit_rule.py`, committed with its output summary in "Results", never kept outside the repository.
   - [ ] **After a pass only** (planned then, in its own PR): the daily report tells the holder of an open buy call when its exit signal fires.
 
 ### 3. Forward-test review (user, 2026-12-10)
@@ -47,4 +47,19 @@ The checks of the earlier phases that wait for outcomes, gathered here; each kee
 
 ## Results
 
-None yet.
+### Step 2, firing rates (2026-12-10, before any return)
+
+`uv run python -m research.exit_rule rates`, on the local database (bars to 2026-12-04) and its panel `out/features_step7.csv` (408 sessions, 2025-04-17 to 2026-12-04; `research/export_features.py` wrote it, then its look-ahead check stopped on a `KeyError: 4`, a separate issue). 16,052 candidates (score >= 30) with an outcome. Share of the holds that sell before t+20:
+
+| Quarter | Calls | Both signals | of which +15% | of which distribution | +15% only | Distribution only |
+|---|---|---|---|---|---|---|
+| 2025Q2 | 2,700 | 15.5% | 14.4% | 1.1% | 14.4% | 1.5% |
+| 2025Q3 | 4,452 | 29.4% | 26.9% | 2.5% | 27.2% | 3.5% |
+| 2025Q4 | 1,971 | 19.6% | 13.0% | 6.6% | 13.3% | 7.9% |
+| 2026Q1 | 2,455 | 21.9% | 15.3% | 6.6% | 15.6% | 8.4% |
+| 2026Q2 | 1,842 | 8.7% | 7.5% | 1.2% | 7.5% | 1.2% |
+| 2026Q3 | 1,772 | 6.6% | 5.8% | 0.8% | 5.8% | 1.1% |
+| 2026Q4 | 860 | 9.4% | 2.3% | 7.1% | 2.3% | 7.2% |
+| All | 16,052 | 18.7% | 15.4% | 3.3% | 15.6% | 4.1% |
+
+The rule sells early in about one hold in five, mostly at +15%. The distribution phase is rare (4.1% alone, under 2% in four of the seven quarters), so the primary is close to "+15% only", and the distribution leg's numbers rest on few calls. Not a reason to change the definition: it was fixed before this run.
