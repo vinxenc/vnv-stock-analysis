@@ -165,7 +165,7 @@ Pick one:
   - [ ] scikit-learn only where needed (the daily logistic part is a dot product and needs none; LightGBM needs `lightgbm` in the job that scores, in its own dependency group, installed through `setup-env`'s `groups` input of Phase 2 step 5).
   - [ ] Tests with the 95% gate; README updated.
 - [x] **(c) A `tabular` model in Phase 2** (a new `model_name`, no migration): its probability of `hit_3pct_5` above a threshold = buy, stored in `vn_stock_decisions` next to the other deciders and scored the same way. Done as an **experiment** without the "go" (user, 2026-11-29, Phase 2 step 5b: `sklearn/logistic-hit_3pct_5-35` and `lightgbm/hit_3pct_5-35`). The go / no-go no longer decides whether it runs; it decides whether anyone relies on its answers, judged on the stored answers in Phase 2 step 9.
-- [ ] Forward check: the first 3 months of live probabilities are evaluated with the same metrics before anyone relies on them (Phase 2 step 9, with the other deciders).
+- Forward check (moved to [phase-7-exit-rule.md](phase-7-exit-rule.md) step 3, user, 2026-12-10): the first 3 months of live probabilities are evaluated with the same metrics before anyone relies on them (Phase 2 step 9, with the other deciders).
 
 ## Step 6. Later, only if step 3 works
 

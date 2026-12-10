@@ -33,7 +33,7 @@ Every number above was found by looking at the data, with several variants tried
 - **H3** (secondary): candidates with the daily cross but the weekly histogram already > 0 do worse than H2 (exploration, cross within 5: mean −3.4%, median −4.9%; within 2: −3.7%, −5.0%).
 - **H4**: the deciders' `buy` beats the base rate of the candidates on `top20_20`, per decider, against the baselines "every candidate" and "the top 5 by score".
 
-The test: forward, one look, after about 12 non-overlapping 20-session periods (about one year), per-period rate minus the base rate with a t-statistic on non-overlapping periods. Every row of the panel up to 2026-11-27 has been looked at, so no historical hold-out is left. H2 will have few rows (0.18 a session): its test may need longer, or be read as a sanity check only.
+The test (tracked in [phase-7-exit-rule.md](phase-7-exit-rule.md) step 3, user, 2026-12-10): forward, one look, after about 12 non-overlapping 20-session periods (about one year), per-period rate minus the base rate with a t-statistic on non-overlapping periods. Every row of the panel up to 2026-11-27 has been looked at, so no historical hold-out is left. H2 will have few rows (0.18 a session): its test may need longer, or be read as a sanity check only.
 
 ## Checklist
 
@@ -100,7 +100,7 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
 
 ### 5. Measure
 
-Moved to [tech-debt.md](tech-debt.md) (user, 2026-12-01), with Phase 2 step 9. The report is built (2026-12-03, user: both steps at once): `scripts/vn_stock_decision_report.py` writes `out/vn_stock_decision_report.md` from the database, the numbers in `libs/decision/measure.py`. Run it locally only (it names symbols; the job logs are public). No answer to the 20-session question has an outcome before about 2027-01 (20 sessions after 2026-12-04, the restart of the forward test: answers before it are left out), so it says so until then; reading it is Phase 2 step 9's "Done when".
+Moved to [tech-debt.md](tech-debt.md) (user, 2026-12-01), with Phase 2 step 9, then to [phase-7-exit-rule.md](phase-7-exit-rule.md) step 3 (user, 2026-12-10). The report is built (2026-12-03, user: both steps at once): `scripts/vn_stock_decision_report.py` writes `out/vn_stock_decision_report.md` from the database, the numbers in `libs/decision/measure.py`. Run it locally only (it names symbols; the job logs are public). No answer to the 20-session question has an outcome before about 2027-01 (20 sessions after 2026-12-04, the restart of the forward test: answers before it are left out), so it says so until then; reading it is Phase 2 step 9's "Done when".
 
 Fixed before any outcome (2026-12-03, chosen by Claude, to overrule now or never):
 - **Rows**: only the answers to the 20-session question (`asks_top20_20`): the LLM from `PROMPT_VERSION` 4, Jev from `QUESTION_VERSION` 2 (both by `input.prompt_version`, their model names do not change), the tabular deciders by `top20_20` in the model name, the forecast deciders by the suffix `-hit10_20`. Migration 0012 filled `hit` on the older rows too, so a date alone does not tell them apart.
