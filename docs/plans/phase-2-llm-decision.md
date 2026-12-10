@@ -197,7 +197,7 @@ The query rows of the tabular models are the panel's rows of `t` for the candida
 - [x] Tests: `tests/libs/channel/` (mocked HTTP: one message, a split message, an API error, 429 and 5xx retries, a network error that never shows the token, empty secrets), `tests/libs/decision/test_report.py` (the 50% boundary, a missing decider, the LLM fallback), `tests/scripts/test_vn_stock_decision_notify.py`.
 - [x] Manual run to the real channel with the user's token (2026-12-01, session 2026-11-11: the overview and the buy calls arrived).
 - [x] Done when: the channel receives a readable message for a real session.
-- Changed on 2026-12-07 by [daily-html-report.md](daily-html-report.md) (PR #56): a buy call lists only the deciders that answered buy, with their probability, and 2 to 3 one-sentence reasons from the LLM writer (the stored reasons when it fails), no longer every decider's answer; the notify script sends an HTML page of the last 20 sessions (`vnv-<session>.html`) after the overview, then the buy calls.
+- Changed on 2026-12-07 by [daily-html-report.md](daily-html-report.md) (PR #56): a buy call lists only the deciders that answered buy, with their probability, and 1 to 3 one-sentence reasons from the LLM writer (asked for 2 or 3; it may give fewer); when the writer fails, the reasons the buy deciders stored, or a placeholder line when none stored one, no longer every decider's answer; the notify script sends an HTML page of the last 20 sessions (`vnv-<session>.html`) after the overview, then the buy calls.
 
 ### 8. Workflow wiring
 
