@@ -5,7 +5,9 @@ Usage: DATABASE_URL=... uv run python -m scripts.vn_stock_screen [output_csv]
 Default: out/liquid_symbols.csv (a `code` column, same shape as data/hose_symbols.csv)
 The session screened is the first working day (weekends and public holidays skipped) after the newest row of
 `vn_stock_screen_history`, not the wall-clock day: a cron run that GitHub delays past midnight (Vietnam time) still
-screens the right session. When that session is after today there is nothing to do yet. An empty history screens today.
+screens the right session. When that session is after the newest session HOSE has closed (`newest_closed`, Vietnam
+time) there is nothing to do yet: a run delayed past midnight must not screen a session that has not traded. An empty
+history screens the newest closed session.
 The session screened goes to `screen_session.txt` next to the CSV; the history only gets it from `vn_stock_analyze`,
 with the ranking, so a run that fails before the ranking is stored leaves the session due and the next run redoes it.
 Fails (crash, exit 1) unless the session screened has bars in `vn_stock_prices`: the sync has not finished or failed,
@@ -28,6 +30,7 @@ from libs.db import connect
 from libs.db.models import Price, ScreenHistory
 from libs.logger import Logger, LogxideLogger
 from scripts.vn_holiday import next_session
+from scripts.vn_stock_price_sync_session import newest_closed
 
 SESSION_FILE = "screen_session.txt"  # the ISO date screened, next to the shortlist
 logger = LogxideLogger("vn_stock_screen")
@@ -101,12 +104,12 @@ def main(
     output_csv.unlink(missing_ok=True)  # an older shortlist must not pass for today's, whatever happens next
     session_file.unlink(missing_ok=True)
     engine = engine or connect()
-    today = today or dt.datetime.now(VN_TZ).date()
+    today = today or newest_closed(dt.datetime.now(VN_TZ))  # the newest closed session, not the calendar day
     with Session(engine) as session:
         last = session.exec(select(func.max(ScreenHistory.date))).one()
-    day = next_session(last) if last else today  # an empty history (a fresh database): screen today
+    day = next_session(last) if last else today  # an empty history (a fresh database): screen the newest closed one
     if day > today:
-        log.info("%s is screened, the next session %s is after today %s: nothing to screen yet", last, day, today)
+        log.info("%s is screened, the next session %s has not closed yet: nothing to screen", last, day)
         return NOT_DUE
     liquid = screen(engine, day, log)
     if not liquid:

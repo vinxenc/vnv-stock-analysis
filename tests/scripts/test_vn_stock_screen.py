@@ -161,15 +161,40 @@ def test_main_removes_an_old_shortlist_when_the_session_is_stale(tmp_path: Path,
     assert history(engine) == [YESTERDAY]
 
 
-def test_main_defaults_to_today_in_vietnam(tmp_path: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+def freeze(monkeypatch: pytest.MonkeyPatch, utc: dt.datetime) -> None:
+    """Make main()'s clock read `utc` (a naive UTC time)."""
+
     class FakeDatetime(dt.datetime):
         @classmethod
         def now(cls, tz: dt.tzinfo | None = None) -> dt.datetime:
-            return dt.datetime(2026, 10, 23, 18, 0, tzinfo=dt.UTC).astimezone(tz)  # 25:00 in Vietnam: already the 24th
+            return utc.replace(tzinfo=dt.UTC).astimezone(tz)
 
     monkeypatch.setattr(vn_stock_screen, "dt", SimpleNamespace(datetime=FakeDatetime, timedelta=dt.timedelta))
-    store(engine, ("AAA", 10, 3_000_000, dt.date(2026, 10, 24)))  # the Vietnam date, not the UTC one (23rd)
-    assert main(tmp_path / "liquid_symbols.csv", engine) == 0
+
+
+def test_main_defaults_to_the_newest_closed_session(
+    tmp_path: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    freeze(monkeypatch, dt.datetime(2026, 10, 23, 18, 0))  # 01:00 on Saturday the 24th in Vietnam: Friday has closed
+    store(engine, ("AAA", 10, 3_000_000, TODAY))
+    path = tmp_path / "liquid_symbols.csv"
+    assert main(path, engine) == 0
+    assert (path.parent / SESSION_FILE).read_text(encoding="utf-8") == TODAY.isoformat()
+
+
+def test_main_delayed_past_midnight_does_not_screen_a_session_still_to_trade(
+    tmp_path: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monday, tuesday = dt.date(2026, 12, 7), dt.date(2026, 12, 8)
+    screened(engine, monday)
+    store(engine, ("AAA", 10, 3_000_000, monday))
+    path = tmp_path / "liquid_symbols.csv"
+    freeze(monkeypatch, dt.datetime(2026, 12, 7, 22, 9))  # Monday's cron, run at 05:09 on Tuesday in Vietnam
+    assert main(path, engine) == NOT_DUE
+    store(engine, ("AAA", 10, 3_000_000, tuesday))
+    freeze(monkeypatch, dt.datetime(2026, 12, 8, 7, 45))  # 14:45 in Vietnam: Tuesday's closing auction is over
+    assert main(path, engine) == 0
+    assert (path.parent / SESSION_FILE).read_text(encoding="utf-8") == tuesday.isoformat()
 
 
 def test_screen_a_past_session_ignores_the_newer_ones(engine: Engine) -> None:
