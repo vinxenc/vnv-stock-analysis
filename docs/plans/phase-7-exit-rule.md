@@ -66,7 +66,7 @@ The rule sells early in about one hold in five, mostly at +15%. The distribution
 
 ### Step 2, the `test` look (2026-12-10): fail
 
-`uv run python -m research.exit_rule test`, local database, same panel. 13,902 candidates on 322 sessions, 2025-04-17 to 2026-07-31 (their t+20 before 2026-09-01). Paired difference `strategy − hold`; mean over the sessions, non-overlapping t-stat; "better" and "worse" are shares of calls (the rest equal, sold at t+20 either way); regimes are means over calls.
+`uv run python -m research.exit_rule test`, local database, same panel. 13,902 candidates on 322 sessions, 2025-04-17 to 2026-07-31 (their t+20 before 2026-09-01). Paired difference `strategy − hold`; mean over the sessions, non-overlapping t-stat; "better" and "worse" are shares of calls (the rest equal, sold at t+20 either way); regimes are means over calls. Rerun on 2026-12-10 after both bounds were made inclusive despite float rounding (a close exactly +15% or −3% now counts, as defined): the same numbers at this precision.
 
 | Leg | Population | Calls | Mean | t | Better | Worse | Mean return vs hold | p5 vs hold | Up / down market | Floor opens |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -77,4 +77,4 @@ The rule sells early in about one hold in five, mostly at +15%. The distribution
 | distribution only | candidates | 13,902 | +0.04% | +0.39 | 2.2% | 2.0% | +1.34% vs +1.35% | −15.4% vs −15.9% | −0.02% / +0.04% | 12 |
 | distribution only | entry_setup | 189 | −0.23% | −0.14 | 2.1% | 2.6% | −2.84% vs −2.55% | −17.3% vs −17.6% | +0.49% / −0.79% | 2 |
 
-**Fail**: the primary's mean is +0.05% a call with a t-stat of +0.22, far under 2. Per call (not per session) it even loses a little, +1.26% against +1.35%. Neither signal does better alone. Selling at +15% gives up as much on the calls that keep rising as it saves on the ones that fall back; the distribution phase fires too rarely to matter and trims the 5th percentile by only half a point. The hold-out (sessions from 2026-09-01) was not looked at. Holding to t+20 stays the advice, and the daily report gets no exit signal.
+**Fail**: the primary's mean paired difference, averaged over the sessions, is +0.05% with a t-stat of +0.22, far under 2. Weighted by call instead, it even loses a little: +1.26% against +1.35%, about −0.09 points. Neither signal does better alone. Selling at +15% gives up as much on the calls that keep rising as it saves on the ones that fall back; the distribution phase fires too rarely to matter and trims the 5th percentile by only half a point. The hold-out (sessions from 2026-09-01) was not looked at. Holding to t+20 stays the advice, and the daily report gets no exit signal.

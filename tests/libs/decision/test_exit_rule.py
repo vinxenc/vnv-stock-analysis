@@ -68,6 +68,21 @@ def test_two_distribution_days_five_sessions_apart_start_no_phase() -> None:
     assert sale(bars, T).reason == "hold"
 
 
+def test_both_bounds_are_inclusive_despite_float_rounding() -> None:
+    bars = flat()
+    bars[T + 5] = Bar(10.0, 11.5, 1000)  # exactly +15%: 0.1499999999999999 in floats
+    assert sale(bars, T).reason == "take_profit"
+    bars = [Bar(30.0, 30.0, 1000) for _ in range(T + HORIZON + 1)]
+    bars[T + 2] = Bar(30.0, 29.1, 2000)  # exactly -3%: -0.029999999999999916 in floats
+    for n in range(T + 3, len(bars)):
+        bars[n] = Bar(29.1, 29.1, 1000)
+    bars[T + 4] = Bar(29.1, 29.1 * 0.96, 2000)
+    for n in range(T + 5, len(bars)):
+        bars[n] = Bar(29.1 * 0.96, 29.1 * 0.96, 1000)
+    assert distribution_days(bars)[T + 2]
+    assert sale(bars, T)[1:4] == (29.1 * 0.96, "distribution", 4)
+
+
 def test_take_profit_sells_at_the_next_open() -> None:
     bars = flat()
     bars[T + 5] = Bar(10.0, 11.6, 1000)  # +16% from the entry (10.0) on a close

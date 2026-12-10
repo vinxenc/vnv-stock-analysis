@@ -96,14 +96,21 @@ def returns(found: list[Call], regime: dict[dt.date, bool | None]) -> None:
             differences = [d for values in per_session.values() for d in values]
             stat = paired(per_session)
             t = "none" if stat.t is None else f"{stat.t:+.2f}"
-            p5 = (quantiles(strategy, n=20)[0], quantiles([c.hold for c in members], n=20)[0])
+            # quantiles() needs 2 values: a population of one call has no 5th percentile
+            p5 = (
+                "none"
+                if len(members) < 2
+                else " vs ".join(
+                    f"{quantiles(values, n=20)[0]:+.4f}" for values in (strategy, [c.hold for c in members])
+                )
+            )
             up, down = (f"{fmean(by_regime[r]):+.4f}" if by_regime[r] else "none" for r in (True, False))
             log.info(
                 f"{leg:<12} {population:<11} {len(members)} calls, {stat.sessions} sessions: mean {stat.mean:+.4f}"
                 f" (t {t}), median {median(differences):+.4f},"
                 f" better {fmean(d > 0 for d in differences):.1%}, worse {fmean(d < 0 for d in differences):.1%};"
                 f" mean return {fmean(strategy):+.4f} vs hold {fmean(c.hold for c in members):+.4f};"
-                f" p5 {p5[0]:+.4f} vs {p5[1]:+.4f}; up market {up}, down {down}; sold at a floor open {floors}"
+                f" p5 {p5}; up market {up}, down {down}; sold at a floor open {floors}"
             )
 
 
@@ -124,6 +131,9 @@ def main(look: str = "", panel_csv: Path = Path("out/features_step7.csv")) -> in
         inside = [c for c in found if c.date >= HOLDOUT_START]
     else:
         inside = [c for c in found if c.bars[c.t + HORIZON].date < HOLDOUT_START]
+    if not inside:
+        log.error(f"{look}: no candidate in this look")
+        return 1
     log.info(f"{look}: {len(inside)} candidates, {min(c.date for c in inside)} to {max(c.date for c in inside)}")
     returns(inside, regimes(changes))
     return 0

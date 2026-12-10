@@ -27,6 +27,7 @@ VOLUME_RATIO = 1.5
 VOLUME_SESSIONS = 20
 PHASE_SESSIONS = 5
 ARRIVAL = 3
+TOLERANCE = 1e-9  # both bounds are inclusive: 10.0 -> 11.5 gives 0.1499999999999999 in floats
 FLOOR = (1 - CEILING) * (1 + CEILING_TOLERANCE) - 1  # an open this far below the close before is at the floor
 
 Reason = Literal["take_profit", "distribution", "hold"]
@@ -54,7 +55,7 @@ def distribution_days(bars: Sequence[Bar]) -> list[bool]:
     days = [False] * len(bars)
     for d in range(max(1, VOLUME_SESSIONS - 1), len(bars)):
         average = fmean(bar.volume for bar in bars[d + 1 - VOLUME_SESSIONS : d + 1])
-        fell = bars[d].close / bars[d - 1].close - 1 <= FALL
+        fell = bars[d].close / bars[d - 1].close - 1 <= FALL + TOLERANCE
         days[d] = average > 0 and fell and bars[d].volume >= VOLUME_RATIO * average
     return days
 
@@ -69,7 +70,7 @@ def sale(bars: Sequence[Bar], t: int, take_profit: bool = True, distribution: bo
     for k in range(1, HORIZON):
         d = t + k
         reason: Reason | None = None
-        if take_profit and bars[d].close / entry - 1 >= TAKE_PROFIT:
+        if take_profit and bars[d].close / entry - 1 >= TAKE_PROFIT - TOLERANCE:
             reason = "take_profit"
         elif distribution and days[d] and any(days[max(t + 1, d + 1 - PHASE_SESSIONS) : d]):
             reason = "distribution"
