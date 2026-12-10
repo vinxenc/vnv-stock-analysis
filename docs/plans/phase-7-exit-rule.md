@@ -1,6 +1,6 @@
 # Phase 7 — Exit rule: when to sell a buy call
 
-Status: **not planned yet** (the last phase: moved out of Phase 6's "Later" by the user, 2026-12-03; first written 2026-11-30). Nothing is built before its distribution phase is defined (step 1). Step 3 gathers the checks of the earlier phases that wait for outcomes (user, 2026-12-10). It measures the sale of the buy calls of [phase-6-20-session-horizon.md](phase-6-20-session-horizon.md); it never changes their label `top20_20`, which always holds to the close of t+20.
+Status: **planned** (the last phase: moved out of Phase 6's "Later" by the user, 2026-12-03; first written 2026-11-30; distribution phase fixed and step 2's test written down before any run, user, 2026-12-10). Step 2 is next: one PR. Step 3 gathers the checks of the earlier phases that wait for outcomes (user, 2026-12-10). It measures the sale of the buy calls of [phase-6-20-session-horizon.md](phase-6-20-session-horizon.md); it never changes their label `top20_20`, which always holds to the close of t+20.
 
 ## Why
 
@@ -10,13 +10,29 @@ The system only recommends buys; whoever buys manages the sale (user, 2026-11-30
 
 - **Exit rule** (strategy, not label): sell when the return from the entry reaches **+15% on a close** (75% of the +20% target), or when a **distribution phase** starts, whichever comes first; otherwise at the close of t+20. Never before the shares arrive (afternoon of t+3).
 
+## Decisions (user, 2026-12-10)
+
+- **Distribution phase: two distribution days within 5 sessions** (step 1). Not the weekly close under the 10-week average: a 20-session hold has about 4 weekly closes, and with the entry setup's weekly MACD below 0 many candidates are already under that average when bought, so it would sell at t+3. The details, fixed before any return is computed:
+  - A **distribution day** is a session d whose close falls **≥ 3%** from the close of d−1 on a volume **≥ 1.5×** the average volume of the 20 sessions up to d, d included: the rule of indicator #21, but with the average of each day, as that day knew it (`features.no_distribution_day` takes one average, the newest, for all 10 sessions of its lookback, so it is not reused).
+  - Only sessions from **t+1** count: a distribution day on t or before does not start a phase after the buy.
+  - The phase **starts at the close of the second distribution day** when the first one is at most 4 sessions earlier (both inside the same 5 sessions); the sale follows the timing of step 2.
+  - Once sold, the call is over: no re-entry, no phase that re-arms.
+
 ## Checklist
 
 ### 1. Distribution phase
-- [ ] Define a **distribution phase** before measuring it. Starting point, the project's own distribution day (`features.no_distribution_day`, indicator #21: a session that falls ≥ 3% on volume ≥ 1.5× the 20-session average); candidates for the phase: two such days within 5 sessions, or a weekly close under the 10-week average. To fix before the test, not after.
+- [x] Define a **distribution phase** before measuring it (user, 2026-12-10): two distribution days within 5 sessions, see "Decisions (user, 2026-12-10)". The other candidate, a weekly close under the 10-week average, was not taken.
 
 ### 2. Strategy return
-- [ ] The strategy return per `buy`: the exit rule applied to the daily bars from the open of t+1, against holding to t+20. The sale price must be one an order could get: a signal is known only once its close is printed, so it sells at the **open of the next session**; a signal on t+1 or t+2 sells at the close of t+3, the first price after the shares arrive. With no exit before, the sale at the **close of t+20** is fixed in advance: a signal first seen at the close of t+20 or later never moves it to t+21. Holding to t+20 sells at the close of t+20 too, as the label does. A −7% stop on the daily close did not help in the exploration.
+- [ ] The strategy return per call: the exit rule applied to the daily bars from the open of t+1, against holding to t+20. The sale price must be one an order could get: a signal is known only once its close is printed, so it sells at the **open of the next session**; a signal on t+1 or t+2 sells at the close of t+3, the first price after the shares arrive. With no exit before, the sale at the **close of t+20** is fixed in advance: a signal first seen at the close of t+20 or later never moves it to t+21. Holding to t+20 sells at the close of t+20 too, as the label does. A −7% stop on the daily close did not help in the exploration (its script and numbers were not kept). The +15% signal: the close of a session d from t+1 is at least 15% above the entry (the open of t+1); the sale is then at the open of d+1, below +15% if it gaps down. The test, fixed before it runs (user, 2026-12-10):
+  - [ ] **Population: the historical candidates**, not the buys: about 11 `buy` rows are stored and none since the forward test restarted (2026-12-04). Every row of the feature panel (`research/export_features.py`, today's scoring table) with `score >= MIN_SCORE` (30) and a `fwd_return_20`, which already leaves out a window with a one-day move beyond `outcome.MAX_MOVE` (an unrepaired ex-rights date). Run on a new CSV (`out/features_step7.csv`), never over the production one. Reported apart, for reference: the candidates with `entry_setup = 1`, the ones the deciders are told to prefer.
+  - [ ] **First, before any return: how often each signal fires.** The share of the holds in which the +15% signal, the distribution phase and either one would sell before t+20, by quarter. It does not read a return against the hold, so it does not spoil the test; a rule that almost never fires (or always does) is reported as such before the returns.
+  - [ ] **The measure:** per call, the paired difference `strategy return − hold return` (both bought at the open of t+1; costs cancel, one round trip each). Per session, the mean over its calls; then the mean of the sessions in each block of 20 consecutive sessions, and the t-stat over those blocks (the holds of one block barely reach the next). Also the median of the paired differences, the share of calls where the strategy did better, the 5th percentile of both returns, and the split by regime (equal-weight index above its 50-session average, `measure.regimes`), as Phase 6 reports.
+  - [ ] **Three legs**, the primary first: both signals (the rule of "Decisions"); +15% only; distribution phase only. Only the primary decides; the two legs say which signal does the work.
+  - [ ] **Hold-out:** the sessions from 2026-09-01 are looked at once, after the earlier sessions, as in Phase 3. **Pass:** on the sessions before 2026-09-01, the primary's mean paired difference is above 0 with a block t-stat ≥ 2, and on the hold-out its mean is above 0 (about 3 blocks there: no t-stat). **Fail:** holding to t+20 stays the advice; a changed rule is a new configuration, listed in "Results", and gets no second look at the hold-out. Not a clean hold-out: Phase 6's exploration saw every row up to 2026-11-27 (its −7% stop included), but this rule never ran on them; the split only keeps a changed rule from being fitted on the sessions that judge it.
+  - [ ] **Limits, reported with the numbers:** a sale at the open of a session that opens at the floor might not fill (assumed filled; the count is reported); a cash dividend under `MAX_MOVE` on an unrepaired ex-rights date before 2026-11-20 can look like a fall (to repair first if needed: `SESSIONS=<first ex-date>..<newest session> uv run python -m scripts.vn_stock_dividend_history`, see [phase-1-sql-screens.md](phase-1-sql-screens.md) Notes).
+  - [ ] **Code:** the per-session distribution day, the phase and the sale of one call in `libs/decision/exit_rule.py` (pure functions on a symbol's bars, tests with the 95% gate; the daily report can reuse them if the rule passes); the run in `research/exit_rule.py`, committed with its output summary in "Results", never kept outside the repository.
+  - [ ] **After a pass only** (planned then, in its own PR): the daily report tells the holder of an open buy call when its exit signal fires.
 
 ### 3. Forward-test review (user, 2026-12-10)
 The checks of the earlier phases that wait for outcomes, gathered here; each keeps its full text in its plan. An answer to the 20-session question has its outcome 20 sessions later, and the forward test restarted on 2026-12-04: nothing is adjusted before its date, since a change midway breaks it. The numbers come from `scripts/vn_stock_decision_report.py`, run locally only (it names symbols).
@@ -27,4 +43,8 @@ The checks of the earlier phases that wait for outcomes, gathered here; each kee
 
 ## Open questions
 
-1. Which distribution phase (step 1): to answer before any test.
+1. ~~Which distribution phase (step 1)~~ Answered (user, 2026-12-10): two distribution days within 5 sessions, see "Decisions (user, 2026-12-10)".
+
+## Results
+
+None yet.
