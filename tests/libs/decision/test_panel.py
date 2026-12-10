@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 import math
 from collections.abc import Callable
 
@@ -6,6 +7,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlmodel import Session
 
+from libs.analysis import scoring
 from libs.analysis.models import IndicatorStatus
 from libs.analysis.report import build_report
 from libs.constants import HISTORY_SESSIONS
@@ -19,6 +21,7 @@ from scripts.vn_stock_screen import screen
 from tests.libs.decision.test_outcome import LIQUID, S, walk
 
 ENGINE = TalibIndicators()
+META = json.dumps(scoring.metadata())  # today's table, as `store` writes it
 FIRST = dt.date(2025, 1, 1)
 
 
@@ -394,5 +397,19 @@ def test_the_lookahead_check(engine: Engine) -> None:
         " WHERE date = :t AND symbol = 'BBB'"
     )
     assert len(extra) == 2 and any("BBB #1" in line for line in extra)
+    # a row scored with another table (here an older one, with #4 that today's table dropped) is not compared
+    older = edit(
+        "UPDATE vn_stock_rankings SET metadata = '{\"weights\": []}',"
+        ' indicators = indicators || \'[{"id": 4, "raw": {"sma50_change": 0.01}}]\' WHERE date = :t'
+    )
+    assert older == [] and check(engine)[0] == 2
+    with engine.begin() as connection:
+        connection.execute(  # back to today's table, without the #4 added above
+            text(
+                "UPDATE vn_stock_rankings SET metadata = CAST(:meta AS jsonb), indicators = indicators - -1"
+                " WHERE date = :t"
+            ),
+            {"meta": META, "t": days[-1]},
+        )
     gone = edit("UPDATE vn_stock_prices SET volume = 0 WHERE symbol = 'BBB' AND date = :t")
     assert any("BBB: stored, but not in the replayed universe" in line for line in gone)

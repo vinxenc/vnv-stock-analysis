@@ -12,6 +12,7 @@ Main dependencies only (CI's test job installs only `dev`): plain dicts, no pand
 """
 
 import datetime as dt
+import json
 import math
 from bisect import bisect_right
 from collections.abc import Callable, Collection
@@ -254,9 +255,14 @@ def lookahead_check(
     """Replay every session of `vn_stock_rankings` and compare each stored indicator's `raw` with the replayed one.
     Returns (sessions compared, mismatches as readable lines). Zero sessions compared proves nothing. `prices`: what
     `load_prices` returned, to read the table once. `skip`: sessions whose differences are already explained (a stored
-    bar changed after the live run), left out of the comparison and of the count."""
+    bar changed after the live run), left out of the comparison and of the count. Only the rows scored with today's
+    table (their stored `metadata` is today's `scoring.metadata()`) are compared: an older table has other indicators
+    and other definitions (the table of 2026-12-03 dropped #4, #6, #7 and #17 and changed #3, #12, #16, #22 and #23),
+    so its rows cannot be replayed today."""
+    current = json.loads(json.dumps(scoring.metadata()))  # in its stored, JSON form
     with Session(engine) as session:
-        stored = session.exec(select(Ranking.date, Ranking.symbol, Ranking.indicators).order_by(Ranking.date)).all()
+        query = select(Ranking.date, Ranking.symbol, Ranking.indicators).where(Ranking.meta == current)
+        stored = session.exec(query.order_by(Ranking.date)).all()
     dates = {symbol: [row.date for row in rows] for symbol, rows in prices.items()}
     mismatches: list[str] = []
     by_session: dict[dt.date, list[tuple[str, list[dict]]]] = {}
