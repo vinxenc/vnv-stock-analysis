@@ -1,6 +1,6 @@
 # Daily HTML report and shorter buy-call messages
 
-Status: **in progress** (planned 2026-12-07, user). Steps 1 to 4 are built (2026-12-07); step 5 waits for the first run after merge (the `production` environment, with the Telegram, OpenRouter and database secrets, is limited to master: a branch run cannot reach them). It changes the messages of [phase-2-llm-decision.md](phase-2-llm-decision.md) step 7 (Vietnamese, plain text, an overview plus one message per buy call): the overview stays, each buy call gets shorter, and a self-contained HTML file joins them.
+Status: **done** (planned 2026-12-07, user). Steps 1 to 4 are built (2026-12-07); step 5 is closed by the user on 2026-12-10, after the scheduled runs of 2026-12-08 and 2026-12-09 sent the overview, the page and the buy calls (it waited for the first run after merge: the `production` environment, with the Telegram, OpenRouter and database secrets, is limited to master: a branch run cannot reach them). It changes the messages of [phase-2-llm-decision.md](phase-2-llm-decision.md) step 7 (Vietnamese, plain text, an overview plus one message per buy call): the overview stays, each buy call gets shorter, and a self-contained HTML file joins them.
 
 ## Decisions (user, 2026-12-07)
 
