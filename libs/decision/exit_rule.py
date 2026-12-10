@@ -85,20 +85,19 @@ def sale(bars: Sequence[Bar], t: int, take_profit: bool = True, distribution: bo
 class Paired(NamedTuple):
     sessions: int
     mean: float  # mean over sessions of the session's mean paired difference
-    blocks: int  # whole blocks of HORIZON consecutive sessions; a short last block is left out of the two below
-    block_mean: float  # mean of the block means
-    t: float | None  # its t-stat
+    t: float | None  # its t-stat on non-overlapping sessions, None when no offset has a spread
 
 
 def paired(per_session: Mapping[dt.date, Sequence[float]]) -> Paired:
-    """`per_session`: the paired differences (strategy - hold) of each session's calls. The t-stat is over the means
-    of whole blocks of HORIZON consecutive sessions, counted from the first: the holds of one block barely reach the
-    next."""
+    """`per_session`: the paired differences (strategy - hold) of each session's calls. The t-stat is the one of
+    `research/walk_forward.nonoverlap_t`: on every HORIZON-th session, whose holds do not overlap, averaged over the
+    HORIZON offsets (an offset with fewer than 2 sessions or no spread is left out)."""
     days = sorted(day for day, values in per_session.items() if values)
     means = [fmean(per_session[day]) for day in days]
-    blocks = [fmean(means[n : n + HORIZON]) for n in range(0, len(means) - HORIZON + 1, HORIZON)]
-    spread = stdev(blocks) if len(blocks) > 1 else 0.0
-    t = fmean(blocks) / (spread / math.sqrt(len(blocks))) if spread > 0 else None
-    return Paired(
-        len(means), fmean(means) if means else math.nan, len(blocks), fmean(blocks) if blocks else math.nan, t
-    )
+    stats = []
+    for offset in range(HORIZON):
+        x = means[offset::HORIZON]
+        spread = stdev(x) if len(x) > 1 else 0.0
+        if spread > 0:
+            stats.append(fmean(x) / (spread / math.sqrt(len(x))))
+    return Paired(len(means), fmean(means) if means else math.nan, fmean(stats) if stats else None)

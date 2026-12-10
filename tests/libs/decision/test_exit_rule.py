@@ -60,6 +60,14 @@ def test_hold_sells_at_the_close_of_t_plus_horizon() -> None:
     assert got.strategy_return(bars[T + 1].open) == pytest.approx(0.1)
 
 
+def test_two_distribution_days_five_sessions_apart_start_no_phase() -> None:
+    bars = flat()
+    fall(bars, T + 3)
+    fall(bars, T + 8)  # 5 sessions after t+3: not within the same 5 sessions
+    assert distribution_days(bars)[T + 3] and distribution_days(bars)[T + 8]
+    assert sale(bars, T).reason == "hold"
+
+
 def test_take_profit_sells_at_the_next_open() -> None:
     bars = flat()
     bars[T + 5] = Bar(10.0, 11.6, 1000)  # +16% from the entry (10.0) on a close
@@ -102,17 +110,17 @@ def test_sale_refuses_a_short_window() -> None:
         sale(flat(T + HORIZON), T)
 
 
-def test_paired_t_stat_over_whole_blocks() -> None:
+def test_paired_t_stat_on_non_overlapping_sessions() -> None:
     start = dt.date(2026, 1, 1)
-    per_session = {start + dt.timedelta(days=n): [0.01 * (n // HORIZON + 1), 0.0] for n in range(2 * HORIZON + 5)}
+    # every offset has 3 sessions, one per HORIZON, with session means 0.01, 0.02 and 0.03
+    per_session = {start + dt.timedelta(days=n): [0.02 * (n // HORIZON + 1), 0.0] for n in range(3 * HORIZON)}
     per_session[start - dt.timedelta(days=1)] = []  # a session without calls is left out
     got = paired(per_session)
-    assert (got.sessions, got.blocks) == (2 * HORIZON + 5, 2)
-    assert got.block_mean == pytest.approx(0.0075)  # the short last block (0.015) only in the mean of the sessions
-    assert got.mean > got.block_mean
-    assert got.t == pytest.approx(0.0075 / (0.0035355 / 2**0.5), rel=1e-3)
+    assert got.sessions == 3 * HORIZON
+    assert got.mean == pytest.approx(0.02)
+    assert got.t == pytest.approx(0.02 / (0.01 / 3**0.5))
 
 
 def test_paired_without_spread_has_no_t_stat() -> None:
     assert paired({dt.date(2026, 1, 1): [0.01]}).t is None
-    assert paired({}).blocks == 0
+    assert paired({}).sessions == 0
