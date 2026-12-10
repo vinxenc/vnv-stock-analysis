@@ -82,14 +82,18 @@ The test: forward, one look, after about 12 non-overlapping 20-session periods (
   - Built (2026-12-03, `libs/decision/report.py`): `setup ✓`, `setup ✗`, or `setup ?` when it is None (not known yet), after the score; the overview's footer explains it.
 - [x] **Score colours** in every report (user, 2026-11-30), the same bands everywhere:
 
-  | Score | Colour |
-  |---|---|
-  | under 20 | blue |
-  | 20 to under 40 | red |
-  | 40 to under 60 | yellow |
-  | 60 to under 70 | light green |
-  | 70 to under 80 | dark green |
-  | 80 and more | purple |
+  | Score | Colour | Mark |
+  |---|---|---|
+  | under 20 | blue | 🔵 |
+  | 20 to under 30 | dark red | 🔴 |
+  | 30 to under 40 | dark brick | 🟤 |
+  | 40 to under 50 | light brick | 🟠 |
+  | 50 to under 60 | yellow | 🟡 |
+  | 60 to under 70 | light green | 🟩 |
+  | 70 to under 80 | dark green | 🌲 |
+  | 80 and more | purple | 🟣 |
+
+  Eight bands since 2026-12-07 ([daily-html-report.md](daily-html-report.md)); until then six: 20 to under 40 red, 40 to under 60 yellow, the others as above.
 
   One function maps a score to its band (a lower bound belongs to the band it starts). The messages are plain text, without colour, so they show the band as a coloured mark before the score; light and dark green need two marks that read apart (for example 🟢 and 🟩), and none may be 🟢 while step 7's overview uses it for a buy call: choose them here.
   - Built (2026-12-03): `band()`, `BANDS` and `LEGEND` in `libs/analysis/summary.py`: 🔵 🔴 🟡 🟩 🌲 🟣 (split by 10 under 60 on 2026-12-07: 🔵 🔴 🟤 🟠 🟡 🟩 🌲 🟣, [daily-html-report.md](daily-html-report.md)), light green 🟩 and dark green 🌲 (not 🟢, the buy-call mark). "Every report" is the two messages and the job summary table of `vn_stock_analyze`, the human-facing ones; the research files are not reports for people. The overview's footer carries the legend.
