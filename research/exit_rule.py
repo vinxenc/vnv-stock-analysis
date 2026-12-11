@@ -119,12 +119,17 @@ def rates(found: list[Call], config: str) -> None:
         for key, counts in sorted(by_quarter.items()):
             shares = ", ".join(f"{name} {counts[name] / counts['calls']:.1%}" for name in NAMES)
             log.info(f"signals      {key:<7} {counts['calls']:>6} calls, fired before t+20 in: {shares}")
+        if not found:
+            log.info("signals      no calls: no timing")
+            return
         firsts = {name: [k for c in found if (k := first_firing(c.events[name])) is not None] for name in NAMES}
-        log.info(
-            "signals      first firing, mean session t+: " + ", ".join(f"{n} {fmean(firsts[n]):.1f}" for n in NAMES)
-        )
+        means = (f"{n} {fmean(firsts[n]):.1f}" if firsts[n] else f"{n} none" for n in NAMES)
+        log.info("signals      first firing, mean session t+: " + ", ".join(means))
         for k_min in K_COMPARED:  # still no return: how often and when other k would sell, for the choice of k
             early = sorted(s for c in found if (s := signal_sale(c.bars, c.t, c.events, k_min=k_min).signal))
+            if not early:
+                log.info(f"signals      k = {k_min}: never sells early")
+                continue
             log.info(
                 f"signals      k = {k_min}: sold early {len(early) / len(found):.1%}, signal at t+{median(early)}"
                 f" in the median (quartiles t+{early[len(early) // 4]} to t+{early[3 * len(early) // 4]})"
