@@ -166,7 +166,8 @@ def main(look: str = "", config: str = "step2", panel_csv: Path = Path("out/feat
     prices = panel.load_prices(engine)
     with engine.connect() as connection:
         changes = [(day, float(change)) for day, change in connection.execute(_CHANGES, {"max_move": MAX_MOVE})]
-    levels = dict(zip((day for day, _ in changes), accumulate(1 + change for _, change in changes), strict=True))
+    compounded = accumulate((1 + change for _, change in changes), lambda level, step: level * step)  # as `regimes`
+    levels = dict(zip((day for day, _ in changes), compounded, strict=True))
     found = calls(panel_csv, prices, levels)
     if look == "rates":
         rates(found, config)

@@ -25,7 +25,7 @@ After step 2's fail, a wider rule, written down before any of its numbers (step 
 - **A. Distribution days:** at least 2 distribution days (step 1's definition) within the 10 sessions; fires on the second.
 - **B. Red majority:** at least 6 red candles (close < open) among the sessions of the 10 that are from t+1.
 - **C. SMA20 broken on volume:** a cross, not a state: the close was at or above its SMA20 the session before and is below it on d, on a volume ≥ 1.5× the 20-session average.
-- **D. Weekly low under the two weeks before:** when a week completes (d is the last session of its ISO week, the next stored session being in a later week), its low is below the lows of both weeks before it.
+- **D. Weekly low under the two weeks before:** when a week completes, its low is below the lows of both weeks before it. A week completes on its last session when no weekday (Monday to Friday, `features.completed`'s calendar) is left in it; when one is (a holiday Friday), it completes on the first session of the next week, so D can fire on that Monday, never on the Thursday before.
 - **E. Overbought:** the daily RSI14 > 70 on d, or the weekly RSI14 > 70 on a week completed on d (one signal, either form).
 - **F. Bearish candle at a top:** on d, TA-Lib's bearish engulfing, evening star, evening doji star, dark cloud cover, three black crows or shooting star, or a long upper shadow (upper shadow ≥ 2× the body and ≥ half the day's range); either way with d's high at or above the highest high of the 10 sessions before it. TA-Lib's definitions apply (its stars want a gap, rare on HOSE, hence the shadow rule).
 - **G. Daily MACD cross down:** the MACD (12, 26, 9) line was at or above its signal the session before and is below it on d (the mirror of the entry setup).
@@ -106,10 +106,10 @@ The rule sells early in about one hold in five, mostly at +15%. The distribution
 
 | Signal | A | B | C | D | E | F | G | H | I | J | K |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Fires in | 6.3% | 73.0% | 14.2% | 58.3% | 53.8% | 56.8% | 84.2% | 51.3% | 36.6% | 60.1% | 18.4% |
-| First at t+ | 10.3 | 10.9 | 8.6 | 11.2 | 3.9 | 6.8 | 8.4 | 10.4 | 6.7 | 10.1 | 11.0 |
+| Fires in | 6.3% | 73.0% | 14.2% | 58.3% | 53.8% | 57.5% | 84.2% | 51.3% | 36.6% | 58.3% | 18.4% |
+| First at t+ | 10.3 | 10.9 | 8.6 | 11.2 | 3.9 | 6.7 | 8.4 | 10.4 | 6.7 | 10.1 | 11.0 |
 
-**k = 3 sells early in 91.6% of the holds** (84.4% to 94.7% by quarter), the signal at t+8 in the median (quartiles t+6 to t+11): with most signals common (G, the MACD cross down, in 84%; B, the red majority, in 73%), three of them within 10 sessions is almost certain, and the rule is close to "sell around t+9". For comparison only, from the same run and still no return read: k = 4 sells early in 76.2% (median t+10), k = 5 in 53.4% (t+11), k = 6 in 27.5% (t+12). Reported before the returns, as step 2b asks: the `test` look waits for the user's decision on k.
+**k = 3 sells early in 92.0% of the holds**, the signal at t+9 in the median (quartiles t+6 to t+11): with most signals common (G, the MACD cross down, in 84%; B, the red majority, in 73%), three of them within 10 sessions is almost certain, and the rule is close to "sell around t+9". For comparison only, from the same run and still no return read: k = 4 sells early in 76.2% (median t+10), k = 5 in 52.1% (t+11), k = 6 in 26.8% (t+12). Rerun on 2026-12-11 after two fixes from the review, before k was chosen again (it stays 5): the index of J was summed instead of compounded (J fired in 60.1% of the holds, k = 3 in 91.6%, k = 5 in 53.4%), and F's shadow bounds were not inclusive despite float rounding. Reported before the returns, as step 2b asks: the `test` look waits for the user's decision on k.
 
 ### Step 2b, the `test` look (2026-12-11): fail
 
@@ -117,9 +117,9 @@ The rule sells early in about one hold in five, mostly at +15%. The distribution
 
 | Rule | Population | Calls | Mean (sessions) | t | Better | Worse | Mean return vs hold | p5 vs hold | Floor opens |
 |---|---|---|---|---|---|---|---|---|---|
-| k = 5 (primary) | candidates | 13,902 | −0.16% | −0.33 | 25.6% | 26.5% | +0.97% vs +1.35% | −13.3% vs −15.9% | 125 |
-| k = 5 | entry_setup | 189 | +0.47% | +0.45 | 28.0% | 16.9% | −2.00% vs −2.55% | −12.9% vs −17.6% | 6 |
+| k = 5 (primary) | candidates | 13,902 | −0.16% | −0.35 | 25.3% | 26.3% | +0.94% vs +1.35% | −13.3% vs −15.9% | 117 |
+| k = 5 | entry_setup | 189 | +0.34% | +0.37 | 27.0% | 14.8% | −2.02% vs −2.55% | −13.9% vs −17.6% | 6 |
 
-Each signal left out in turn, candidates (reference only): the mean stays between −0.18% and −0.03%, every t between −0.40 and 0.00; no signal's removal turns it positive.
+Each signal left out in turn, candidates (reference only): the mean stays between −0.18% and −0.05%, every t between −0.45 and −0.17; no signal's removal turns it positive. These are the numbers after the two review fixes (J's index compounded, F's shadow bounds inclusive); the first run, with the summed index, gave −0.16%, t −0.33, and the same verdict.
 
-**Fail**: the primary loses a little against holding (−0.16% averaged over the sessions, t −0.33; per call +0.97% against +1.35%). It cuts the left tail (5th percentile −13.3% against −15.9%) but gives up as much on the calls that would have kept rising, as the +15% rule did in step 2. The `entry_setup` candidates gain a little, on 189 calls and a t of 0.45: no result. The hold-out was not looked at. Holding to t+20 stays the advice.
+**Fail**: the primary loses a little against holding (−0.16% averaged over the sessions, t −0.35; per call +0.94% against +1.35%). It cuts the left tail (5th percentile −13.3% against −15.9%) but gives up as much on the calls that would have kept rising, as the +15% rule did in step 2. The `entry_setup` candidates gain a little, on 189 calls and a t of 0.37: no result. The hold-out was not looked at. Holding to t+20 stays the advice.

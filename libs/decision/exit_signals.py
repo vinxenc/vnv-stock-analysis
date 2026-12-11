@@ -18,7 +18,7 @@ from libs.decision.exit_rule import TOLERANCE, VOLUME_RATIO, VOLUME_SESSIONS, Sa
 from libs.decision.outcome import HORIZON
 from libs.indicators import Indicators
 
-K = 5  # user, 2026-12-11, from the firing rates only: 3 sold 91.6% of the holds early
+K = 5  # user, 2026-12-11, from the firing rates only: 3 sold 92% of the holds early
 WINDOW = 10  # sessions: the signals counted together, and the lookback of A, B, F, H, I, J
 NAMES = tuple("ABCDEFGHIJK")
 RED_MIN = 6  # B: red candles among the window's sessions from t+1
@@ -119,7 +119,7 @@ def exit_signals(bars: Sequence[Bar], t: int, engine: Indicators, market: Sequen
         before = range(d - WINDOW, d) if d >= WINDOW else None  # the WINDOW sessions before d
         top = before is not None and high[d] >= max(high[i] for i in before)
         body, upper, span = abs(close[d] - open_[d]), high[d] - max(open_[d], close[d]), high[d] - low[d]
-        shadow = span > 0 and upper >= SHADOW_BODY * body and upper >= SHADOW_RANGE * span
+        shadow = span > 0 and upper >= SHADOW_BODY * body - TOLERANCE and upper >= SHADOW_RANGE * span - TOLERANCE
         lows, closes = weekly.get(d, ([], []))
         lead = max(0, d + 1 - DIVERGENCE_WINDOW - PIVOT_SPAN)  # K's pivots need PIVOT_SPAN bars before them
         weekly_rsi = engine.rsi(closes)[-1] if len(closes) > 14 else None

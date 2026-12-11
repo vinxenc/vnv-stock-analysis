@@ -136,6 +136,12 @@ def test_f_is_a_bearish_candle_at_a_ten_session_top() -> None:
     assert fired(bars, Engine(patterns={"bearish_engulfing": flags}))["F"] == [3, 15]
 
 
+def test_f_takes_an_upper_shadow_exactly_twice_the_body_despite_float_rounding() -> None:
+    bars = quiet()
+    put(bars, T + 4, open=10.0, close=10.3, high=10.9, low=10.0)  # upper 0.6 = 2 x body 0.3, in decimals
+    assert fired(bars)["F"] == [4]
+
+
 def test_g_is_the_macd_crossing_under_its_signal() -> None:
     bars = quiet()
     line = [1.0] * len(bars)
