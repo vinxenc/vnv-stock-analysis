@@ -49,3 +49,16 @@ class TalibIndicators(Indicators):
             "piercing": talib.CDLPIERCING,
         }
         return {name: [bool(value > 0) for value in function(*candles)] for name, function in functions.items()}
+
+    def bearish_patterns(self, opens: Values, highs: Values, lows: Values, closes: Values) -> Flags:
+        """The negative answers: TA-Lib's engulfing gives both signs, the others are bearish only (-100)."""
+        candles = (_array(opens), _array(highs), _array(lows), _array(closes))
+        functions = {
+            "engulfing": talib.CDLENGULFING,
+            "evening_star": talib.CDLEVENINGSTAR,
+            "evening_doji_star": talib.CDLEVENINGDOJISTAR,
+            "dark_cloud": talib.CDLDARKCLOUDCOVER,
+            "three_black_crows": talib.CDL3BLACKCROWS,
+            "shooting_star": talib.CDLSHOOTINGSTAR,
+        }
+        return {name: [bool(value < 0) for value in function(*candles)] for name, function in functions.items()}

@@ -71,7 +71,10 @@ def main(output_csv: Path = Path("out/features.csv")) -> int:
     log.info(f"candidates (score >= {MIN_SCORE}) per session: {counts}, sessions with none {per_session.count(0)}")
 
     compared, mismatches = panel.lookahead_check(engine, indicators, prices, EXPLAINED)
-    log.info(f"look-ahead check: {compared} sessions of vn_stock_rankings compared, {len(mismatches)} differences")
+    log.info(
+        f"look-ahead check: {compared} sessions of vn_stock_rankings scored with today's table compared,"
+        f" {len(mismatches)} differences"
+    )
     log.info(f"left out, explained: {', '.join(f'{day} ({why})' for day, why in EXPLAINED.items())}")
     for line in mismatches[:50]:
         log.info("  " + line)

@@ -107,3 +107,27 @@ def test_bearish_patterns_are_not_reported(engine: Indicators) -> None:
     highs = [max(o, c) + 0.2 for o, c in zip(opens, closes, strict=True)]
     lows = [min(o, c) - 0.2 for o, c in zip(opens, closes, strict=True)]
     assert not any(engine.bullish_patterns(opens, highs, lows, closes)["engulfing"])
+
+
+def rise_then(open_: float, close: float) -> Candles:
+    """Eleven rising candles, then the given one."""
+    opens = [90.0 + i for i in range(11)] + [open_]
+    closes = [91.0 + i for i in range(11)] + [close]
+    highs = [max(o, c) + 0.2 for o, c in zip(opens, closes, strict=True)]
+    lows = [min(o, c) - 0.2 for o, c in zip(opens, closes, strict=True)]
+    return opens, highs, lows, closes
+
+
+def test_bearish_patterns_answer_every_name_with_one_flag_per_row(engine: Indicators) -> None:
+    opens, highs, lows, closes = rise_then(101.0, 89.0)
+    flags = engine.bearish_patterns(opens, highs, lows, closes)
+    names = {"engulfing", "evening_star", "evening_doji_star", "dark_cloud", "three_black_crows", "shooting_star"}
+    assert set(flags) == names
+    assert all(len(values) == len(closes) for values in flags.values())
+
+
+def test_a_bearish_engulfing_after_a_rise_is_flagged_and_a_bullish_one_is_not(engine: Indicators) -> None:
+    flags = engine.bearish_patterns(*rise_then(101.0, 89.0))  # a bearish candle covering the last rising one
+    assert flags["engulfing"][-1] is True
+    assert not any(flags["engulfing"][:-1])
+    assert not any(engine.bearish_patterns(*candles_ending_with(95.0, 101.0))["engulfing"])
