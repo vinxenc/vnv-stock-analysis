@@ -51,8 +51,8 @@ After step 2's fail, a wider rule, written down before any of its numbers (step 
   - [ ] ~~**After a pass only**~~ (no pass) (planned then, in its own PR): the daily report tells the holder of an open buy call when its exit signal fires.
 
 ### 2b. Exit signals, k = 3 (user, 2026-12-11)
-- [ ] **Code:** the 11 signals and the k-of-11 sale in `libs/decision/exit_rule.py` (tested, the 95% gate), the bearish patterns in the `Indicators` interface next to the bullish ones; the looks of `research/exit_rule.py` gain this configuration.
-- [ ] **Rates first:** the share of the holds each signal fires in, and the share the rule sells early, by quarter, before any return.
+- [x] **Code** (2026-12-11): the 11 signals and the k-of-11 sale in `libs/decision/exit_rule.py` (tested, the 95% gate), the bearish patterns in the `Indicators` interface next to the bullish ones; the looks of `research/exit_rule.py` gain this configuration.
+- [x] **Rates first** (2026-12-11, see "Results"): the share of the holds each signal fires in, and the share the rule sells early, by quarter, before any return.
 - [ ] **Then the `test` look, then the hold-out once**, with step 2's measure, population and pass rule. Not clean: step 2's `test` look has already read these sessions with another rule, so the hold-out (never looked at) is the real test. Reported for reference only: the rule with k = 3 and each signal left out in turn (which signal does the work); no k other than 3 is tried.
 
 ### 3. Forward-test review (user, 2026-12-10)
@@ -99,3 +99,14 @@ The rule sells early in about one hold in five, mostly at +15%. The distribution
 | distribution only | entry_setup | 189 | −0.23% | −0.14 | 2.1% | 2.6% | −2.84% vs −2.55% | −17.3% vs −17.6% | +0.49% / −0.79% | 2 |
 
 **Fail**: the primary's mean paired difference, averaged over the sessions, is +0.05% with a t-stat of +0.22, far under 2. Weighted by call instead, it even loses a little: +1.26% against +1.35%, about −0.09 points. Neither signal does better alone. Selling at +15% gives up as much on the calls that keep rising as it saves on the ones that fall back; the distribution phase fires too rarely to matter and trims the 5th percentile by only half a point. The hold-out (sessions from 2026-09-01) was not looked at. Holding to t+20 stays the advice, and the daily report gets no exit signal.
+
+### Step 2b, firing rates (2026-12-11, before any return)
+
+`uv run python -m research.exit_rule rates signals`, local database, the same panel and 16,052 candidates. Share of the holds in which each signal fires before t+20, and the mean session of its first firing:
+
+| Signal | A | B | C | D | E | F | G | H | I | J | K |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Fires in | 6.3% | 73.0% | 14.2% | 58.3% | 53.8% | 56.8% | 84.2% | 51.3% | 36.6% | 60.1% | 18.4% |
+| First at t+ | 10.3 | 10.9 | 8.6 | 11.2 | 3.9 | 6.8 | 8.4 | 10.4 | 6.7 | 10.1 | 11.0 |
+
+**k = 3 sells early in 91.6% of the holds** (84.4% to 94.7% by quarter), the signal at t+8 in the median (quartiles t+6 to t+11): with most signals common (G, the MACD cross down, in 84%; B, the red majority, in 73%), three of them within 10 sessions is almost certain, and the rule is close to "sell around t+9". For comparison only, from the same run and still no return read: k = 4 sells early in 76.2% (median t+10), k = 5 in 53.4% (t+11), k = 6 in 27.5% (t+12). Reported before the returns, as step 2b asks: the `test` look waits for the user's decision on k.

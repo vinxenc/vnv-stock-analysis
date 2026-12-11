@@ -1,9 +1,13 @@
-"""Phase 7 step 2: the exit rule against holding to t+20, on the historical candidates (docs/plans/phase-7-exit-rule.md,
-step 2; the rule in `libs/decision/exit_rule.py`). Three looks, in this order, each run once:
+"""Phase 7 steps 2 and 2b: an exit rule against holding to t+20, on the historical candidates
+(docs/plans/phase-7-exit-rule.md; the rules in `libs/decision/exit_rule.py` and `exit_signals.py`). Per configuration,
+three looks, in this order, each run once:
 
-    DATABASE_URL=... uv run python -m research.exit_rule rates [panel_csv]    # how often each signal fires, no return
-    DATABASE_URL=... uv run python -m research.exit_rule test [panel_csv]     # the sessions before HOLDOUT_START
-    DATABASE_URL=... uv run python -m research.exit_rule holdout [panel_csv]  # the one look at the hold-out
+    DATABASE_URL=... uv run python -m research.exit_rule rates [config] [panel_csv]    # how often it fires, no return
+    DATABASE_URL=... uv run python -m research.exit_rule test [config] [panel_csv]     # the t+20 before HOLDOUT_START
+    DATABASE_URL=... uv run python -m research.exit_rule holdout [config] [panel_csv]  # the one look at the hold-out
+
+config: `step2` (default: +15% and the distribution phase, with its two legs) or `signals` (step 2b: k = 3 of the 11
+exit signals, then each signal left out in turn, for reference).
 
 panel_csv: `research/export_features.py`'s output (default out/features_step7.csv). The candidates are its rows with
 `score >= MIN_SCORE` and a `fwd_return_20`; the bars are read from the same database.
@@ -13,43 +17,72 @@ import csv
 import datetime as dt
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Callable
+from itertools import accumulate
 from pathlib import Path
 from statistics import fmean, median, quantiles
 
 from libs.db import connect
 from libs.decision import panel
 from libs.decision.candidates import MIN_SCORE
-from libs.decision.exit_rule import paired, sale
+from libs.decision.exit_rule import Sale, paired, sale
+from libs.decision.exit_signals import NAMES, Events, exit_signals, signal_sale
 from libs.decision.measure import regimes
 from libs.decision.outcome import HORIZON, MAX_MOVE
+from libs.indicators import TalibIndicators
 from libs.logger import LogxideLogger
 from scripts.vn_stock_decision_report import _CHANGES
 
 HOLDOUT_START = dt.date(2026, 9, 1)
-LEGS = {"both": (True, True), "take_profit": (True, False), "distribution": (False, True)}  # the primary first
+ENGINE = TalibIndicators()
 log = LogxideLogger("exit_rule")
 
 
 class Call:
-    """A candidate with its bars: `bars[t]` is its session, `bars[t + k]` the session t+k."""
+    """A candidate with its bars: `bars[t]` is its session, `bars[t + k]` the session t+k; `market` the equal-weight
+    index level on each bar's date."""
 
-    def __init__(self, row: dict, bars: list, t: int) -> None:
+    def __init__(self, row: dict, bars: list, t: int, market: list[float | None]) -> None:
         self.date: dt.date = row["date"]
         self.entry_setup = row["entry_setup"] == "1"
-        self.bars, self.t = bars, t
+        self.bars, self.t, self.market = bars, t, market
         self.entry = bars[t + 1].open
         self.hold = bars[t + HORIZON].close / self.entry - 1
+        self._events: Events | None = None
+
+    @property
+    def events(self) -> Events:
+        """Step 2b's signals, computed once."""
+        if self._events is None:
+            self._events = exit_signals(self.bars, self.t, ENGINE, self.market)
+        return self._events
 
 
-def calls(panel_csv: Path, prices: panel.Prices) -> list[Call]:
+Leg = Callable[[Call], Sale]
+CONFIGS: dict[str, dict[str, Leg]] = {  # the primary leg first
+    "step2": {
+        "both": lambda c: sale(c.bars, c.t, True, True),
+        "take_profit": lambda c: sale(c.bars, c.t, True, False),
+        "distribution": lambda c: sale(c.bars, c.t, False, True),
+    },
+    "signals": {
+        "k3": lambda c: signal_sale(c.bars, c.t, c.events),
+        **{f"without_{n}": lambda c, n=n: signal_sale(c.bars, c.t, c.events, {n}) for n in NAMES},
+    },
+}
+
+
+def calls(panel_csv: Path, prices: panel.Prices, levels: dict[dt.date, float]) -> list[Call]:
     index = {symbol: {row.date: n for n, row in enumerate(rows)} for symbol, rows in prices.items()}
+    market = {symbol: [levels.get(row.date) for row in rows] for symbol, rows in prices.items()}
     found, mismatched = [], 0
     with panel_csv.open(encoding="utf-8") as file:
         for row in csv.DictReader(file):
             if not row["score"] or float(row["score"]) < MIN_SCORE or not row["fwd_return_20"]:
                 continue
             row["date"] = dt.date.fromisoformat(row["date"])
-            call = Call(row, prices[row["symbol"]], index[row["symbol"]][row["date"]])
+            symbol = row["symbol"]
+            call = Call(row, prices[symbol], index[symbol][row["date"]], market[symbol])
             mismatched += abs(call.hold - float(row["fwd_return_20"])) > 1e-6  # the bars changed since the export
             found.append(call)
     log.info(f"{panel_csv}: {len(found)} candidates (score >= {MIN_SCORE}) with an outcome")
@@ -62,29 +95,40 @@ def quarter(day: dt.date) -> str:
     return f"{day.year}Q{(day.month - 1) // 3 + 1}"
 
 
-def rates(found: list[Call]) -> None:
-    """How often each signal sells before t+20, by quarter: no return is read."""
-    for leg, (take_profit, distribution) in LEGS.items():
+def rates(found: list[Call], config: str) -> None:
+    """How often each leg sells before t+20, by quarter (step 2b: the primary only, and each signal's share of the
+    holds it fires in before t+20): no return is read."""
+    legs = CONFIGS[config] if config == "step2" else dict(list(CONFIGS[config].items())[:1])
+    for leg, rule in legs.items():
         by_quarter: dict[str, Counter] = defaultdict(Counter)
         for call in found:
-            reason = sale(call.bars, call.t, take_profit, distribution).reason
+            reason = rule(call).reason
             for key in (quarter(call.date), "all"):
                 by_quarter[key][reason] += 1
         for key, counts in sorted(by_quarter.items()):
             total = sum(counts.values())
-            shares = ", ".join(f"{reason} {counts[reason] / total:.1%}" for reason in ("take_profit", "distribution"))
+            shares = ", ".join(f"{reason} {n / total:.1%}" for reason, n in sorted(counts.items()) if reason != "hold")
             log.info(f"{leg:<12} {key:<7} {total:>6} calls, sold early {1 - counts['hold'] / total:.1%} ({shares})")
+    if config == "signals":
+        by_quarter = defaultdict(Counter)
+        for call in found:
+            for key in (quarter(call.date), "all"):
+                by_quarter[key]["calls"] += 1
+                by_quarter[key].update(name for name, flags in call.events.items() if any(flags[1:HORIZON]))
+        for key, counts in sorted(by_quarter.items()):
+            shares = ", ".join(f"{name} {counts[name] / counts['calls']:.1%}" for name in NAMES)
+            log.info(f"signals      {key:<7} {counts['calls']:>6} calls, fired before t+20 in: {shares}")
 
 
-def returns(found: list[Call], regime: dict[dt.date, bool | None]) -> None:
+def returns(found: list[Call], regime: dict[dt.date, bool | None], config: str) -> None:
     """The paired difference against holding, per leg and population."""
-    for leg, (take_profit, distribution) in LEGS.items():
+    for leg, rule in CONFIGS[config].items():
         for population, members in (("candidates", found), ("entry_setup", [c for c in found if c.entry_setup])):
             per_session: dict[dt.date, list[float]] = defaultdict(list)
             by_regime: dict[bool | None, list[float]] = defaultdict(list)
             strategy, floors = [], 0
             for call in members:
-                sold = sale(call.bars, call.t, take_profit, distribution)
+                sold = rule(call)
                 strategy.append(sold.strategy_return(call.entry))
                 difference = strategy[-1] - call.hold
                 per_session[call.date].append(difference)
@@ -114,17 +158,18 @@ def returns(found: list[Call], regime: dict[dt.date, bool | None]) -> None:
             )
 
 
-def main(look: str = "", panel_csv: Path = Path("out/features_step7.csv")) -> int:
-    if look not in ("rates", "test", "holdout"):
-        log.error(f"unknown look {look!r}: rates, test or holdout")
+def main(look: str = "", config: str = "step2", panel_csv: Path = Path("out/features_step7.csv")) -> int:
+    if look not in ("rates", "test", "holdout") or config not in CONFIGS:
+        log.error(f"unknown look {look!r} or config {config!r}: rates, test or holdout; {', '.join(CONFIGS)}")
         return 1
     engine = connect()
     prices = panel.load_prices(engine)
     with engine.connect() as connection:
         changes = [(day, float(change)) for day, change in connection.execute(_CHANGES, {"max_move": MAX_MOVE})]
-    found = calls(panel_csv, prices)
+    levels = dict(zip((day for day, _ in changes), accumulate(1 + change for _, change in changes), strict=True))
+    found = calls(panel_csv, prices, levels)
     if look == "rates":
-        rates(found)
+        rates(found, config)
         return 0
     # `test` ends where a hold would read a hold-out bar: its t+20 before HOLDOUT_START, as `walk_forward` stops
     if look == "holdout":
@@ -135,9 +180,9 @@ def main(look: str = "", panel_csv: Path = Path("out/features_step7.csv")) -> in
         log.error(f"{look}: no candidate in this look")
         return 1
     log.info(f"{look}: {len(inside)} candidates, {min(c.date for c in inside)} to {max(c.date for c in inside)}")
-    returns(inside, regimes(changes))
+    returns(inside, regimes(changes), config)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:2], *map(Path, sys.argv[2:3])))
+    sys.exit(main(*sys.argv[1:3], *map(Path, sys.argv[3:4])))

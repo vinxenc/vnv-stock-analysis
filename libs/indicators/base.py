@@ -47,3 +47,10 @@ class Indicators(ABC):
         The engine's own pattern definitions apply (a library may require a gap for the morning star and the piercing
         line, which HOSE's opening auction almost never produces).
         """
+
+    @abstractmethod
+    def bearish_patterns(self, opens: Values, highs: Values, lows: Values, closes: Values) -> Flags:
+        """Keys engulfing, evening_star, evening_doji_star, dark_cloud, three_black_crows, shooting_star: one flag per
+        row, true where the bearish pattern completes (Phase 7's exit signal F). The engine's own definitions apply,
+        and they read no trend: whether the candle stands at a top is the caller's test.
+        """

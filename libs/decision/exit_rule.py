@@ -30,7 +30,7 @@ ARRIVAL = 3
 TOLERANCE = 1e-9  # both bounds are inclusive: 10.0 -> 11.5 gives 0.1499999999999999 in floats
 FLOOR = (1 - CEILING) * (1 + CEILING_TOLERANCE) - 1  # an open this far below the close before is at the floor
 
-Reason = Literal["take_profit", "distribution", "hold"]
+Reason = Literal["take_profit", "distribution", "signals", "hold"]
 
 
 class Bar(Protocol):
@@ -74,13 +74,20 @@ def sale(bars: Sequence[Bar], t: int, take_profit: bool = True, distribution: bo
             reason = "take_profit"
         elif distribution and days[d] and any(days[max(t + 1, d + 1 - PHASE_SESSIONS) : d]):
             reason = "distribution"
-        if reason is None:
-            continue
-        if k < ARRIVAL:
-            return Sale(ARRIVAL, bars[t + ARRIVAL].close, reason, k, False)
-        at_floor = bars[d + 1].open / bars[d].close - 1 <= FLOOR
-        return Sale(k + 1, bars[d + 1].open, reason, k, at_floor)
-    return Sale(HORIZON, bars[t + HORIZON].close, "hold", None, False)
+        if reason is not None:
+            return sold(bars, t, k, reason)
+    return sold(bars, t, None, "hold")
+
+
+def sold(bars: Sequence[Bar], t: int, k: int | None, reason: Reason) -> Sale:
+    """The sale after a signal at the close of t+k (k < HORIZON), or at the close of t+HORIZON without one."""
+    if k is None:
+        return Sale(HORIZON, bars[t + HORIZON].close, reason, None, False)
+    if k < ARRIVAL:
+        return Sale(ARRIVAL, bars[t + ARRIVAL].close, reason, k, False)
+    d = t + k
+    at_floor = bars[d + 1].open / bars[d].close - 1 <= FLOOR
+    return Sale(k + 1, bars[d + 1].open, reason, k, at_floor)
 
 
 class Paired(NamedTuple):

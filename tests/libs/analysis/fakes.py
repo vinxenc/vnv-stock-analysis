@@ -4,6 +4,7 @@ from libs.db.models import Price
 from libs.indicators import Flags, Indicators, Series, Values
 
 PATTERNS = ("engulfing", "hammer", "morning_star", "piercing")
+BEARISH = ("engulfing", "evening_star", "evening_doji_star", "dark_cloud", "three_black_crows", "shooting_star")
 
 
 class StubIndicators(Indicators):
@@ -39,6 +40,9 @@ class StubIndicators(Indicators):
 
     def bullish_patterns(self, opens: Values, highs: Values, lows: Values, closes: Values) -> Flags:
         return {name: self.pattern_flags.get(name, [False] * len(closes)) for name in PATTERNS}
+
+    def bearish_patterns(self, opens: Values, highs: Values, lows: Values, closes: Values) -> Flags:
+        return {name: self.pattern_flags.get(f"bearish_{name}", [False] * len(closes)) for name in BEARISH}
 
 
 def make_rows(
