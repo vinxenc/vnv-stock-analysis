@@ -150,12 +150,12 @@ def exit_signals(bars: Sequence[Bar], t: int, engine: Indicators, market: Sequen
     return events
 
 
-def signal_sale(bars: Sequence[Bar], t: int, events: Events, without: Collection[str] = ()) -> Sale:
-    """The sale once K different signals (`without` left out, for the reference runs) have fired within the WINDOW
-    sessions up to t+k, all from t+1; else at the close of t+HORIZON."""
+def signal_sale(bars: Sequence[Bar], t: int, events: Events, without: Collection[str] = (), k_min: int = K) -> Sale:
+    """The sale once `k_min` different signals (`without` left out, for the reference runs) have fired within the
+    WINDOW sessions up to t+k, all from t+1; else at the close of t+HORIZON. `k_min` other than K: firing rates only."""
     names = [name for name in NAMES if name not in without]
     for k in range(1, HORIZON):
         first = max(1, k + 1 - WINDOW)
-        if sum(any(events[name][first : k + 1]) for name in names) >= K:
+        if sum(any(events[name][first : k + 1]) for name in names) >= k_min:
             return sold(bars, t, k, "signals")
     return sold(bars, t, None, "hold")

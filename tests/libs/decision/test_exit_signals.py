@@ -213,6 +213,7 @@ def test_signal_sale_needs_five_different_signals_within_ten_sessions() -> None:
     assert signal_sale(bars, T, events_at(**five), without={"A"}).reason == "hold"
     assert signal_sale(bars, T, events_at(**{**five, "A": [1], "C": [11]})).reason == "hold"  # A 10 sessions before C
     assert signal_sale(bars, T, events_at(**dict.fromkeys("ABCDEF", [2]))).session == 3  # before the shares arrive
+    assert signal_sale(bars, T, events_at(A=[2], B=[5], C=[8]), k_min=3).signal == 8  # another k, for the rates
 
 
 def test_weekly_drops_a_partial_first_week_and_waits_out_a_holiday_friday() -> None:

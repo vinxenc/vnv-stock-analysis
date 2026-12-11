@@ -102,7 +102,7 @@ The rule sells early in about one hold in five, mostly at +15%. The distribution
 
 ### Step 2b, firing rates (2026-12-11, before any return)
 
-`uv run python -m research.exit_rule rates signals`, local database, the same panel and 16,052 candidates. Share of the holds in which each signal fires before t+20, and the mean session of its first firing:
+`uv run python -m research.exit_rule rates signals`, local database, the same panel and 16,052 candidates; it logs every number of this section (each signal's share and mean first session, then the early-sale share and the signal session's median and quartiles for k = 3 to 6, all without a return). Share of the holds in which each signal fires before t+20, and the mean session of its first firing:
 
 | Signal | A | B | C | D | E | F | G | H | I | J | K |
 |---|---|---|---|---|---|---|---|---|---|---|---|

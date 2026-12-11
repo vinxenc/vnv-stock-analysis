@@ -35,6 +35,7 @@ from scripts.vn_stock_decision_report import _CHANGES
 
 HOLDOUT_START = dt.date(2026, 9, 1)
 ENGINE = TalibIndicators()
+K_COMPARED = (3, 4, 5, 6)  # `rates signals` only
 log = LogxideLogger("exit_rule")
 
 
@@ -118,6 +119,21 @@ def rates(found: list[Call], config: str) -> None:
         for key, counts in sorted(by_quarter.items()):
             shares = ", ".join(f"{name} {counts[name] / counts['calls']:.1%}" for name in NAMES)
             log.info(f"signals      {key:<7} {counts['calls']:>6} calls, fired before t+20 in: {shares}")
+        firsts = {name: [k for c in found if (k := first_firing(c.events[name])) is not None] for name in NAMES}
+        log.info(
+            "signals      first firing, mean session t+: " + ", ".join(f"{n} {fmean(firsts[n]):.1f}" for n in NAMES)
+        )
+        for k_min in K_COMPARED:  # still no return: how often and when other k would sell, for the choice of k
+            early = sorted(s for c in found if (s := signal_sale(c.bars, c.t, c.events, k_min=k_min).signal))
+            log.info(
+                f"signals      k = {k_min}: sold early {len(early) / len(found):.1%}, signal at t+{median(early)}"
+                f" in the median (quartiles t+{early[len(early) // 4]} to t+{early[3 * len(early) // 4]})"
+            )
+
+
+def first_firing(flags: list[bool]) -> int | None:
+    """The first session t+k, k < HORIZON, on which a signal fires."""
+    return next((k for k in range(1, HORIZON) if flags[k]), None)
 
 
 def returns(found: list[Call], regime: dict[dt.date, bool | None], config: str) -> None:
