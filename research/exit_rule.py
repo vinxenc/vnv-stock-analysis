@@ -6,7 +6,7 @@ three looks, in this order, each run once:
     DATABASE_URL=... uv run python -m research.exit_rule test [config] [panel_csv]     # the t+20 before HOLDOUT_START
     DATABASE_URL=... uv run python -m research.exit_rule holdout [config] [panel_csv]  # the one look at the hold-out
 
-config: `step2` (default: +15% and the distribution phase, with its two legs) or `signals` (step 2b: k = 3 of the 11
+config: `step2` (default: +15% and the distribution phase, with its two legs) or `signals` (step 2b: k = 5 of the 11
 exit signals, then each signal left out in turn, for reference).
 
 panel_csv: `research/export_features.py`'s output (default out/features_step7.csv). The candidates are its rows with
@@ -66,7 +66,7 @@ CONFIGS: dict[str, dict[str, Leg]] = {  # the primary leg first
         "distribution": lambda c: sale(c.bars, c.t, False, True),
     },
     "signals": {
-        "k3": lambda c: signal_sale(c.bars, c.t, c.events),
+        "k5": lambda c: signal_sale(c.bars, c.t, c.events),
         **{f"without_{n}": lambda c, n=n: signal_sale(c.bars, c.t, c.events, {n}) for n in NAMES},
     },
 }

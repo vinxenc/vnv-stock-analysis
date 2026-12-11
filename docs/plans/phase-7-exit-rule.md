@@ -18,9 +18,9 @@ The system only recommends buys; whoever buys manages the sale (user, 2026-11-30
   - The phase **starts at the close of the second distribution day** when the first one is at most 4 sessions earlier (both inside the same 5 sessions); the sale follows the timing of step 2.
   - Once sold, the call is over: no re-entry, no phase that re-arms.
 
-## Decisions (user, 2026-12-11): a second configuration, exit signals with k = 3
+## Decisions (user, 2026-12-11): a second configuration, exit signals with k = 5
 
-After step 2's fail, a wider rule, written down before any of its numbers (step 2b). No +15% take profit: its leg did not help in step 2. The call sells when **at least 3 different signals** below have fired within the same 10 sessions, all from t+1 (sessions d−9 to d, none before t+1); the sale follows step 2's timing (the open after the close of d; the close of t+3 before the shares arrive; nothing moves the close of t+20). Each signal is read from the bars up to its session only, the volume average being the 20 sessions up to that day as in step 1.
+After step 2's fail, a wider rule, written down before any of its numbers (step 2b). No +15% take profit: its leg did not help in step 2. The call sells when **at least 5 different signals** below (k = 3 was written first; changed to 5 by the user on 2026-12-11 after the firing rates, before any return was read: 3 sold 91.6% of the holds early) have fired within the same 10 sessions, all from t+1 (sessions d−9 to d, none before t+1); the sale follows step 2's timing (the open after the close of d; the close of t+3 before the shares arrive; nothing moves the close of t+20). Each signal is read from the bars up to its session only, the volume average being the 20 sessions up to that day as in step 1.
 
 - **A. Distribution days:** at least 2 distribution days (step 1's definition) within the 10 sessions; fires on the second.
 - **B. Red majority:** at least 6 red candles (close < open) among the sessions of the 10 that are from t+1.
@@ -50,10 +50,10 @@ After step 2's fail, a wider rule, written down before any of its numbers (step 
   - [x] **Code** (2026-12-10): the per-session distribution day, the phase and the sale of one call in `libs/decision/exit_rule.py` (pure functions on a symbol's bars, tests with the 95% gate; the daily report can reuse them if the rule passes); the run in `research/exit_rule.py`, committed with its output summary in "Results", never kept outside the repository.
   - [ ] ~~**After a pass only**~~ (no pass) (planned then, in its own PR): the daily report tells the holder of an open buy call when its exit signal fires.
 
-### 2b. Exit signals, k = 3 (user, 2026-12-11)
+### 2b. Exit signals, k = 5 (user, 2026-12-11)
 - [x] **Code** (2026-12-11): the 11 signals and the k-of-11 sale in `libs/decision/exit_rule.py` (tested, the 95% gate), the bearish patterns in the `Indicators` interface next to the bullish ones; the looks of `research/exit_rule.py` gain this configuration.
 - [x] **Rates first** (2026-12-11, see "Results"): the share of the holds each signal fires in, and the share the rule sells early, by quarter, before any return.
-- [ ] **Then the `test` look, then the hold-out once**, with step 2's measure, population and pass rule. Not clean: step 2's `test` look has already read these sessions with another rule, so the hold-out (never looked at) is the real test. Reported for reference only: the rule with k = 3 and each signal left out in turn (which signal does the work); no k other than 3 is tried.
+- [ ] **Then the `test` look, then the hold-out once**, with step 2's measure, population and pass rule. Not clean: step 2's `test` look has already read these sessions with another rule, so the hold-out (never looked at) is the real test. Reported for reference only: the rule with k = 5 and each signal left out in turn (which signal does the work); no k other than 5 is tried on returns.
 
 ### 3. Forward-test review (user, 2026-12-10)
 The checks of the earlier phases that wait for outcomes, gathered here; each keeps its full text in its plan. An answer to the 20-session question has its outcome 20 sessions later, and the forward test restarted on 2026-12-04: nothing is adjusted before its date, since a change midway breaks it. The numbers come from `scripts/vn_stock_decision_report.py`, run locally only (it names symbols).

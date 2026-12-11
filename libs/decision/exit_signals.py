@@ -18,7 +18,7 @@ from libs.decision.exit_rule import TOLERANCE, VOLUME_RATIO, VOLUME_SESSIONS, Sa
 from libs.decision.outcome import HORIZON
 from libs.indicators import Indicators
 
-K = 3
+K = 5  # user, 2026-12-11, from the firing rates only: 3 sold 91.6% of the holds early
 WINDOW = 10  # sessions: the signals counted together, and the lookback of A, B, F, H, I, J
 NAMES = tuple("ABCDEFGHIJK")
 RED_MIN = 6  # B: red candles among the window's sessions from t+1

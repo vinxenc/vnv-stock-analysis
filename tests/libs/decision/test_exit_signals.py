@@ -198,14 +198,15 @@ def events_at(**ks: list[int]) -> dict[str, list[bool]]:
     return {name: [k in ks.get(name, []) for k in range(HORIZON + 1)] for name in NAMES}
 
 
-def test_signal_sale_needs_three_different_signals_within_ten_sessions() -> None:
+def test_signal_sale_needs_five_different_signals_within_ten_sessions() -> None:
     bars = quiet()
     put(bars, T + 9, open=10.2)
-    got = signal_sale(bars, T, events_at(A=[2], B=[5, 6], C=[8]))
+    five = {"A": [2], "B": [5, 6], "C": [8], "D": [7], "E": [3]}
+    got = signal_sale(bars, T, events_at(**five))
     assert (got.session, got.price, got.reason, got.signal) == (9, 10.2, "signals", 8)
-    assert signal_sale(bars, T, events_at(A=[2], B=[5, 6], C=[8]), without={"A"}).reason == "hold"
-    assert signal_sale(bars, T, events_at(A=[1], B=[6], C=[11])).reason == "hold"  # A is 10 sessions before C
-    assert signal_sale(bars, T, events_at(A=[2], B=[2], C=[2], D=[2])).session == 3  # before the shares arrive
+    assert signal_sale(bars, T, events_at(**five), without={"A"}).reason == "hold"
+    assert signal_sale(bars, T, events_at(**{**five, "A": [1], "C": [11]})).reason == "hold"  # A 10 sessions before C
+    assert signal_sale(bars, T, events_at(**dict.fromkeys("ABCDEF", [2]))).session == 3  # before the shares arrive
 
 
 def test_weekly_drops_a_partial_first_week_and_waits_out_a_holiday_friday() -> None:
