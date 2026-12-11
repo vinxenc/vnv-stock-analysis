@@ -18,6 +18,22 @@ The system only recommends buys; whoever buys manages the sale (user, 2026-11-30
   - The phase **starts at the close of the second distribution day** when the first one is at most 4 sessions earlier (both inside the same 5 sessions); the sale follows the timing of step 2.
   - Once sold, the call is over: no re-entry, no phase that re-arms.
 
+## Decisions (user, 2026-12-11): a second configuration, exit signals with k = 3
+
+After step 2's fail, a wider rule, written down before any of its numbers (step 2b). No +15% take profit: its leg did not help in step 2. The call sells when **at least 3 different signals** below have fired within the same 10 sessions, all from t+1 (sessions d−9 to d, none before t+1); the sale follows step 2's timing (the open after the close of d; the close of t+3 before the shares arrive; nothing moves the close of t+20). Each signal is read from the bars up to its session only, the volume average being the 20 sessions up to that day as in step 1.
+
+- **A. Distribution days:** at least 2 distribution days (step 1's definition) within the 10 sessions; fires on the second.
+- **B. Red majority:** at least 6 red candles (close < open) among the sessions of the 10 that are from t+1.
+- **C. SMA20 broken on volume:** a cross, not a state: the close was at or above its SMA20 the session before and is below it on d, on a volume ≥ 1.5× the 20-session average.
+- **D. Weekly low under the two weeks before:** when a week completes (d is the last session of its ISO week, the next stored session being in a later week), its low is below the lows of both weeks before it.
+- **E. Overbought:** the daily RSI14 > 70 on d, or the weekly RSI14 > 70 on a week completed on d (one signal, either form).
+- **F. Bearish candle at a top:** on d, TA-Lib's bearish engulfing, evening star, evening doji star, dark cloud cover, three black crows or shooting star, or a long upper shadow (upper shadow ≥ 2× the body and ≥ half the day's range); either way with d's high at or above the highest high of the 10 sessions before it. TA-Lib's definitions apply (its stars want a gap, rare on HOSE, hence the shadow rule).
+- **G. Daily MACD cross down:** the MACD (12, 26, 9) line was at or above its signal the session before and is below it on d (the mirror of the entry setup).
+- **H. Swing low broken:** the close of d is below the lowest low of the 10 sessions before it.
+- **I. Stalling:** a volume ≥ 1.5× the 20-session average, a high at or above the highest high of the 10 sessions before, and a close in the lower half of the day's range.
+- **J. Weak against the market:** the stock's return over the 10 sessions to d is at least 5 points below the equal-weight index's (`measure.regimes`' index).
+- **K. Bearish RSI divergence:** the mirror of #22 on pivot highs of the close (3 sessions each side, so seen 3 sessions late): the latest pivot high H2 is from t+1, the pivot high H1 before it is at least 5 sessions earlier, within 40 sessions; H2's close ≥ 1% above H1's while its RSI14 is lower, with H1's RSI ≥ 55; and by d both the close and the RSI have turned down from H2.
+
 ## Checklist
 
 ### 1. Distribution phase
@@ -33,6 +49,11 @@ The system only recommends buys; whoever buys manages the sale (user, 2026-11-30
   - [x] **Limits, reported with the numbers:** a sale at the open of a session that opens at the floor might not fill (assumed filled; the count is reported); a cash dividend under `MAX_MOVE` on an unrepaired ex-rights date before 2026-11-20 can look like a fall (to repair first if needed: `SESSIONS=<first ex-date>..<newest session> uv run python -m scripts.vn_stock_dividend_history`, see [phase-1-sql-screens.md](phase-1-sql-screens.md) Notes).
   - [x] **Code** (2026-12-10): the per-session distribution day, the phase and the sale of one call in `libs/decision/exit_rule.py` (pure functions on a symbol's bars, tests with the 95% gate; the daily report can reuse them if the rule passes); the run in `research/exit_rule.py`, committed with its output summary in "Results", never kept outside the repository.
   - [ ] ~~**After a pass only**~~ (no pass) (planned then, in its own PR): the daily report tells the holder of an open buy call when its exit signal fires.
+
+### 2b. Exit signals, k = 3 (user, 2026-12-11)
+- [ ] **Code:** the 11 signals and the k-of-11 sale in `libs/decision/exit_rule.py` (tested, the 95% gate), the bearish patterns in the `Indicators` interface next to the bullish ones; the looks of `research/exit_rule.py` gain this configuration.
+- [ ] **Rates first:** the share of the holds each signal fires in, and the share the rule sells early, by quarter, before any return.
+- [ ] **Then the `test` look, then the hold-out once**, with step 2's measure, population and pass rule. Not clean: step 2's `test` look has already read these sessions with another rule, so the hold-out (never looked at) is the real test. Reported for reference only: the rule with k = 3 and each signal left out in turn (which signal does the work); no k other than 3 is tried.
 
 ### 3. Forward-test review (user, 2026-12-10)
 The checks of the earlier phases that wait for outcomes, gathered here; each keeps its full text in its plan. An answer to the 20-session question has its outcome 20 sessions later, and the forward test restarted on 2026-12-04: nothing is adjusted before its date, since a change midway breaks it. The numbers come from `scripts/vn_stock_decision_report.py`, run locally only (it names symbols).
