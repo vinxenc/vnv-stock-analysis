@@ -1,6 +1,6 @@
 # Phase 7 — Exit rule: when to sell a buy call
 
-Status: **step 2 done, fail** (2026-12-10: the exit rule does not beat holding to t+20 on the `test` sessions, so holding to t+20 stays the advice; the hold-out was not looked at. the last phase: moved out of Phase 6's "Later" by the user, 2026-12-03; first written 2026-11-30; distribution phase fixed and step 2's test written down before any run, user, 2026-12-10). Step 3 gathers the checks of the earlier phases that wait for outcomes (user, 2026-12-10). It measures the sale of the buy calls of [phase-6-20-session-horizon.md](phase-6-20-session-horizon.md); it never changes their label `top20_20`, which always holds to the close of t+20.
+Status: **steps 2 and 2b done, both fail** (2026-12-11: eleven exit signals with k = 5 do not beat holding either; 2026-12-10: the exit rule does not beat holding to t+20 on the `test` sessions, so holding to t+20 stays the advice; the hold-out was not looked at. the last phase: moved out of Phase 6's "Later" by the user, 2026-12-03; first written 2026-11-30; distribution phase fixed and step 2's test written down before any run, user, 2026-12-10). Step 3 gathers the checks of the earlier phases that wait for outcomes (user, 2026-12-10). It measures the sale of the buy calls of [phase-6-20-session-horizon.md](phase-6-20-session-horizon.md); it never changes their label `top20_20`, which always holds to the close of t+20.
 
 ## Why
 
@@ -53,7 +53,7 @@ After step 2's fail, a wider rule, written down before any of its numbers (step 
 ### 2b. Exit signals, k = 5 (user, 2026-12-11)
 - [x] **Code** (2026-12-11): the 11 signals and the k-of-11 sale in `libs/decision/exit_rule.py` (tested, the 95% gate), the bearish patterns in the `Indicators` interface next to the bullish ones; the looks of `research/exit_rule.py` gain this configuration.
 - [x] **Rates first** (2026-12-11, see "Results"): the share of the holds each signal fires in, and the share the rule sells early, by quarter, before any return.
-- [ ] **Then the `test` look, then the hold-out once**, with step 2's measure, population and pass rule. Not clean: step 2's `test` look has already read these sessions with another rule, so the hold-out (never looked at) is the real test. Reported for reference only: the rule with k = 5 and each signal left out in turn (which signal does the work); no k other than 5 is tried on returns.
+- [x] **Then the `test` look, then the hold-out once** (fail on the `test` look, 2026-12-11, see "Results"; the hold-out was not looked at), with step 2's measure, population and pass rule. Not clean: step 2's `test` look has already read these sessions with another rule, so the hold-out (never looked at) is the real test. Reported for reference only: the rule with k = 5 and each signal left out in turn (which signal does the work); no k other than 5 is tried on returns.
 
 ### 3. Forward-test review (user, 2026-12-10)
 The checks of the earlier phases that wait for outcomes, gathered here; each keeps its full text in its plan. An answer to the 20-session question has its outcome 20 sessions later, and the forward test restarted on 2026-12-04: nothing is adjusted before its date, since a change midway breaks it. The numbers come from `scripts/vn_stock_decision_report.py`, run locally only (it names symbols).
@@ -110,3 +110,16 @@ The rule sells early in about one hold in five, mostly at +15%. The distribution
 | First at t+ | 10.3 | 10.9 | 8.6 | 11.2 | 3.9 | 6.8 | 8.4 | 10.4 | 6.7 | 10.1 | 11.0 |
 
 **k = 3 sells early in 91.6% of the holds** (84.4% to 94.7% by quarter), the signal at t+8 in the median (quartiles t+6 to t+11): with most signals common (G, the MACD cross down, in 84%; B, the red majority, in 73%), three of them within 10 sessions is almost certain, and the rule is close to "sell around t+9". For comparison only, from the same run and still no return read: k = 4 sells early in 76.2% (median t+10), k = 5 in 53.4% (t+11), k = 6 in 27.5% (t+12). Reported before the returns, as step 2b asks: the `test` look waits for the user's decision on k.
+
+### Step 2b, the `test` look (2026-12-11): fail
+
+`uv run python -m research.exit_rule test signals`, local database, k = 5. 13,902 candidates on 322 sessions, 2025-04-17 to 2026-07-31; same measure as step 2.
+
+| Rule | Population | Calls | Mean (sessions) | t | Better | Worse | Mean return vs hold | p5 vs hold | Floor opens |
+|---|---|---|---|---|---|---|---|---|---|
+| k = 5 (primary) | candidates | 13,902 | −0.16% | −0.33 | 25.6% | 26.5% | +0.97% vs +1.35% | −13.3% vs −15.9% | 125 |
+| k = 5 | entry_setup | 189 | +0.47% | +0.45 | 28.0% | 16.9% | −2.00% vs −2.55% | −12.9% vs −17.6% | 6 |
+
+Each signal left out in turn, candidates (reference only): the mean stays between −0.18% and −0.03%, every t between −0.40 and 0.00; no signal's removal turns it positive.
+
+**Fail**: the primary loses a little against holding (−0.16% averaged over the sessions, t −0.33; per call +0.97% against +1.35%). It cuts the left tail (5th percentile −13.3% against −15.9%) but gives up as much on the calls that would have kept rising, as the +15% rule did in step 2. The `entry_setup` candidates gain a little, on 189 calls and a t of 0.45: no result. The hold-out was not looked at. Holding to t+20 stays the advice.
