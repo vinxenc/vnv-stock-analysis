@@ -295,14 +295,15 @@ def report(
             " 0). Go (Phase 4): t >= 2 and MAE <= random walk.",
             "",
             "| Decider | Rows | Sessions | Periods | Rank IC | t | hit10_20, buys | hit10_20, every row | MAE, median |"
-            " MAE, random walk |",
-            "|---|---|---|---|---|---|---|---|---|---|",
+            " MAE, random walk | MAE <= random walk |",
+            "|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for key in forecasts:
             f = forecast_stat([a for a in answers if a.key == key], since)
             cells = [key, str(f.rows), str(f.sessions), str(f.periods), _num(f.ic), _num(f.t), _pct(f.buys)]
             mae = ["—" if v is None else f"{v:.2%}" for v in (f.mae, f.walk)]  # close: the go rule compares them
-            lines.append("| " + " | ".join([*cells, _pct(f.every), *mae]) + " |")
+            beats = "—" if f.mae is None or f.walk is None else "yes" if f.mae <= f.walk else "no"  # unrounded
+            lines.append("| " + " | ".join([*cells, _pct(f.every), *mae, beats]) + " |")
     return "\n".join(lines) + "\n"
 
 

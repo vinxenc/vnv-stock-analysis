@@ -61,7 +61,7 @@ def test_writes_the_report_of_the_answers_to_the_20_session_question(decided: En
     assert "| entry_setup (H2) | 1 | 1 | 100.0% | 16.7% | +83.3% | — | — (0) | — (0) |" in lines
     assert "| amazon/chronos-2-hit10_20 | hit10_20 | 1 | 0.250 | 0.5: 1, 0.50, 100.0% |" in lines
     # median +10% against a move of +12.7% (1.006 ** 20 - 1): MAE 2.71%, the random walk's 12.71%
-    assert "| amazon/chronos-2-hit10_20 | 1 | 0 | 0 | — | — | 100.0% | 100.0% | 2.71% | 12.71% |" in lines
+    assert "| amazon/chronos-2-hit10_20 | 1 | 0 | 0 | — | — | 100.0% | 100.0% | 2.71% | 12.71% | yes |" in lines
     assert not any("old/llm" in line for line in lines)
     assert len(S) >= 2 * HORIZON + 1
     assert logged == [f"3 answers to the 20-session question, 3 with an outcome: {out}"]
