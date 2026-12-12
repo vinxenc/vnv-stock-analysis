@@ -12,6 +12,10 @@
   the hit rate of the selection minus the mean base rate of its rows' sessions.
 - **Regime**: up when the equal-weight index (the mean one-day change of every stored symbol within MAX_MOVE,
   compounded) is above its REGIME_SESSIONS-session average on t, from bars up to t only; None before that.
+- **Forecasts** (Phase 4's go rule, on `hit10_20`): per session, the rank IC (Spearman) of a forecast decider's
+  probability with `return_20` over its rows there; per period, the mean of its sessions' ICs; the mean and t over the
+  periods. The MAE of the step-20 median (`input.quantiles_20` at 0.5, as a move from the close of t) against
+  `move_20`, next to the random walk's (a move of 0) on the same rows.
 """
 
 import datetime as dt
@@ -20,7 +24,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import accumulate
-from statistics import fmean, stdev
+from statistics import StatisticsError, correlation, fmean, stdev
 from typing import NamedTuple
 
 from libs.decision.candidates import CROSS_SESSIONS
@@ -60,6 +64,9 @@ class Answer:
     buy: bool
     hit: bool  # top20_20
     hit10_20: bool
+    return_20: float  # from the open of t+1
+    move_20: float  # close of t+20 over close of t, minus 1
+    median: float | None  # a forecast decider's step-20 median, as a move from the close of t
 
 
 @dataclass(frozen=True)
@@ -88,9 +95,55 @@ def stat(items: Sequence[Item]) -> Stat:
     for item in items:
         blocks[item.period].append(item)
     excess = [fmean(i.hit for i in block) - fmean(i.base for i in block) for block in blocks.values()]
-    spread = stdev(excess) if len(excess) > 1 else 0.0
-    t = fmean(excess) / (spread / math.sqrt(len(excess))) if spread > 0 else None
-    return Stat(len(items), len(blocks), fmean(i.hit for i in items), fmean(i.base for i in items), fmean(excess), t)
+    return Stat(
+        len(items), len(blocks), fmean(i.hit for i in items), fmean(i.base for i in items), fmean(excess), _t(excess)
+    )
+
+
+def _t(values: Sequence[float]) -> float | None:
+    """The t of the mean; None with fewer than 2 values or no spread."""
+    spread = stdev(values) if len(values) > 1 else 0.0
+    return fmean(values) / (spread / math.sqrt(len(values))) if spread > 0 else None
+
+
+class Forecast(NamedTuple):
+    rows: int
+    sessions: int  # with a rank IC: 2 rows or more, the probabilities and the returns not all equal
+    periods: int
+    ic: float | None  # mean over the periods of the mean rank IC of their sessions
+    t: float | None  # of the IC over the periods
+    buys: float | None  # hit10_20 rate of the buys
+    every: float | None  # hit10_20 rate of every row
+    mae: float | None  # of the step-20 median, on the rows that stored one
+    walk: float | None  # of the random walk, on the same rows
+
+
+def forecast_stat(answers: Sequence[Answer], period: dict[dt.date, int]) -> Forecast:
+    """One forecast decider's rows; `period`: each session's period."""
+    sessions: dict[dt.date, list[Answer]] = defaultdict(list)
+    for a in answers:
+        sessions[a.session].append(a)
+    ics: dict[int, list[float]] = defaultdict(list)
+    for day, rows in sessions.items():
+        try:
+            ic = correlation([a.probability for a in rows], [a.return_20 for a in rows], method="ranked")
+        except StatisticsError:  # fewer than 2 rows, or one side all equal: no rank IC that session
+            continue
+        ics[period[day]].append(ic)
+    means = [fmean(values) for values in ics.values()]
+    buys = [a.hit10_20 for a in answers if a.buy]
+    scored = [a for a in answers if a.median is not None]
+    return Forecast(
+        rows=len(answers),
+        sessions=sum(len(values) for values in ics.values()),
+        periods=len(means),
+        ic=fmean(means) if means else None,
+        t=_t(means),
+        buys=fmean(buys) if buys else None,
+        every=fmean(a.hit10_20 for a in answers) if answers else None,
+        mae=fmean(abs(a.median - a.move_20) for a in scored) if scored else None,
+        walk=fmean(abs(a.move_20) for a in scored) if scored else None,
+    )
 
 
 def regimes(changes: Sequence[tuple[dt.date, float]]) -> dict[dt.date, bool | None]:
@@ -147,8 +200,8 @@ def report(
     if not answers:
         return "# Deciders on top20_20\n\nNo answer to the 20-session question has an outcome yet.\n"
     hits: dict[dt.date, list[bool]] = defaultdict(list)
-    for (t, _), (hit, _) in universe.items():
-        hits[t].append(hit)
+    for (t, _), known in universe.items():
+        hits[t].append(known[0])
     base = {t: fmean(values) for t, values in hits.items()}
     position = {day: n for n, day in enumerate(sessions)}
     first = position[anchor]
@@ -224,6 +277,26 @@ def report(
         brier, bins = calibration([a.probability for a in mine], events)
         shown = "; ".join(f"{n / BINS:.1f}: {rows}, {p:.2f}, {_pct(rate)}" for n, rows, p, rate in bins)
         lines.append(f"| {key} | {'hit10_20' if forecast else 'top20_20'} | {len(mine)} | {brier:.3f} | {shown} |")
+    if forecasts := sorted({a.key for a in answers if a.forecast}):
+        period = {a.session: (position[a.session] - first) // HORIZON for a in answers}
+        lines += [
+            "",
+            "## Forecasts on hit10_20",
+            "",
+            "Rank IC: per session, the Spearman correlation of the probability with `return_20` over the decider's rows"
+            " (a session needs 2 rows that differ); per period, the mean of its sessions'; the mean and t over the"
+            " periods. MAE: of the step-20 median as a move from the close of t, against `move_20`, next to the random"
+            " walk's (a move of 0). Go (Phase 4): t >= 2 and MAE <= random walk.",
+            "",
+            "| Decider | Rows | Sessions | Periods | Rank IC | t | hit10_20, buys | hit10_20, every row | MAE, median |"
+            " MAE, random walk |",
+            "|---|---|---|---|---|---|---|---|---|---|",
+        ]
+        for key in forecasts:
+            f = forecast_stat([a for a in answers if a.key == key], period)
+            cells = [key, str(f.rows), str(f.sessions), str(f.periods), _num(f.ic), _num(f.t), _pct(f.buys)]
+            mae = ["—" if v is None else f"{v:.2%}" for v in (f.mae, f.walk)]  # close: the go rule compares them
+            lines.append("| " + " | ".join([*cells, _pct(f.every), *mae]) + " |")
     return "\n".join(lines) + "\n"
 
 

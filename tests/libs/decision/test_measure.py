@@ -5,11 +5,13 @@ import pytest
 from libs.decision.measure import (
     REGIME_SESSIONS,
     Answer,
+    Forecast,
     Item,
     Setup,
     asks_top20_20,
     calibration,
     daily_cross_weekly_up,
+    forecast_stat,
     regimes,
     report,
     stat,
@@ -78,9 +80,39 @@ def test_no_outcome_yet() -> None:
     assert "No answer to the 20-session question has an outcome yet." in report([], {}, {}, [], {}, DAY)
 
 
-def answer(symbol: str, key: str, probability: float, hit: bool, *, session: dt.date = DAY, **kwargs: bool) -> Answer:
-    forecast, hit10_20 = kwargs.get("forecast", False), kwargs.get("hit10_20", False)
-    return Answer(session, symbol, key, forecast, probability, probability >= 0.35, hit, hit10_20)
+def answer(
+    symbol: str, key: str, probability: float, hit: bool, *, session: dt.date = DAY, **kwargs: float | None
+) -> Answer:
+    forecast, hit10_20 = bool(kwargs.get("forecast")), bool(kwargs.get("hit10_20"))
+    moves = kwargs.get("return_20") or 0.0, kwargs.get("move_20") or 0.0, kwargs.get("median")
+    return Answer(session, symbol, key, forecast, probability, probability >= 0.35, hit, hit10_20, *moves)
+
+
+def test_the_rank_ic_is_averaged_per_period_and_the_mae_set_beside_the_random_walk() -> None:
+    days = [DAY + dt.timedelta(days=n) for n in range(5)]
+    period = {days[0]: 0, days[1]: 0, days[2]: 1, days[3]: 1, days[4]: 1}
+
+    def row(n: int, probability: float, return_20: float, **kwargs: float | None) -> Answer:
+        return answer(f"S{probability}", "fc", probability, False, session=days[n], return_20=return_20, **kwargs)
+
+    rows = [row(0, 0.1, 0.01), row(0, 0.2, 0.02), row(0, 0.3, 0.03)]  # IC 1
+    rows += [row(1, 0.1, 0.03), row(1, 0.2, 0.01), row(1, 0.3, 0.02)]  # ranks 1 2 3 against 3 1 2: IC -0.5
+    rows += [row(2, 0.1, 0.01, median=0.05, move_20=0.10), row(2, 0.2, 0.02, median=-0.02, move_20=0.0)]  # IC 1
+    rows += [row(3, 0.5, 0.01, hit10_20=True)]  # one row: no IC
+    rows += [row(4, 0.4, 0.01), row(4, 0.4, 0.02)]  # one probability: no IC
+    # period 0: (1 - 0.5) / 2 = 0.25, period 1: 1; mean 0.625, sd 0.530, t = 0.625 / (0.530 / sqrt 2) = 1.67
+    assert forecast_stat(rows, period) == Forecast(
+        rows=11,
+        sessions=3,
+        periods=2,
+        ic=pytest.approx(0.625),
+        t=pytest.approx(5 / 3),
+        buys=pytest.approx(1 / 3),  # 3 buys (p >= 0.35), one hit10_20
+        every=pytest.approx(1 / 11),
+        mae=pytest.approx((0.05 + 0.02) / 2),
+        walk=pytest.approx(0.10 / 2),
+    )
+    assert forecast_stat([], {}) == Forecast(0, 0, 0, None, None, None, None, None, None)
 
 
 def test_report() -> None:
@@ -112,6 +144,7 @@ def test_report() -> None:
     assert "| buy: y/fc-hit10_20 (H4) | 1 | 1 | 100.0% | 20.0% | +80.0% | — | +80.0% (1) | — (0) |" in lines
     assert any(line.startswith("| x/llm v4 | top20_20 | 3 |") for line in lines)
     assert "| y/fc-hit10_20 | hit10_20 | 1 | 0.250 | 0.5: 1, 0.50, 100.0% |" in lines  # scored on its own event
+    assert "| y/fc-hit10_20 | 1 | 0 | 0 | — | — | 100.0% | 100.0% | — | — |" in lines  # one row, no median
 
 
 def test_the_top_5_breaks_a_tie_by_symbol_never_by_the_outcome() -> None:
@@ -121,6 +154,7 @@ def test_the_top_5_breaks_a_tie_by_symbol_never_by_the_outcome() -> None:
     setups = {(DAY, s): Setup(50.0, None, {}) for s in "ABCDEF"}  # one score: A to E, F (the hit) is sixth
     lines = report(answers, universe, setups, sessions, {}, DAY).splitlines()
     assert any(line.startswith("| top 5 by score | 5 | 1 | 0.0% |") for line in lines)
+    assert "## Forecasts on hit10_20" not in lines  # no forecast decider
 
 
 def test_the_periods_start_at_the_anchor() -> None:

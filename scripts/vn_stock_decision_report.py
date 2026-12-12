@@ -1,6 +1,7 @@
 """The measure of the deciders on `top20_20` (Phase 2 step 9, Phase 6 step 5): per decider against each session's base
 rate and the baselines, split by regime, and the calibration of each probability against its own event
-(`libs/decision/measure.py` says how each number is made).
+(`libs/decision/measure.py` says how each number is made), and the forecast deciders' rank IC and step-20 MAE against
+the random walk (Phase 4's go rule).
 
 Usage: uv run python -m scripts.vn_stock_decision_report [out/vn_stock_decision_report.md]
 Needs $DATABASE_URL. Reads only. Run it locally, not in a workflow: the report names symbols and the repository's logs
@@ -29,7 +30,8 @@ logger = LogxideLogger("vn_stock_decision_report")
 _ANSWERS = text("""
 SELECT date, symbol, model_name, decider, decision, probability, (input->>'prompt_version')::int AS prompt_version,
     input->'candidate'->'score' AS score, input->'candidate'->'entry_setup' AS entry_setup,
-    input->'candidate'->'setup' AS setup
+    input->'candidate'->'setup' AS setup,
+    (input->'quantiles_20'->>'0.5')::float8 / (input->>'close')::float8 - 1 AS median
 FROM vn_stock_decisions WHERE date >= :start
 """)
 # The equal-weight index's daily change: the mean one-day change of every stored symbol, within MAX_MOVE (beyond it
@@ -64,8 +66,11 @@ def main(out: Path = OUT, engine: Engine | None = None, log: Logger = logger, st
             forecast=row.decider == "forecast",
             probability=row.probability,
             buy=row.decision == "buy",
-            hit=universe[row.date, row.symbol][0],
-            hit10_20=universe[row.date, row.symbol][1],
+            hit=universe[row.date, row.symbol].hit,
+            hit10_20=universe[row.date, row.symbol].hit10_20,
+            return_20=universe[row.date, row.symbol].return_20,
+            move_20=universe[row.date, row.symbol].move_20,
+            median=row.median,
         )
         for row in asked
         if (row.date, row.symbol) in universe

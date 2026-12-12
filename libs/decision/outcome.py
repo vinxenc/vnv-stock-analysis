@@ -123,7 +123,8 @@ labels AS (
         return_20::float8 AS return_20,
         CASE WHEN others = 0 THEN 0 ELSE below::float8 / others END AS percentile_20,
         below > (1 - CAST(:top_share AS numeric)) * others OR return_20 >= CAST(:big_move AS numeric) AS hit,
-        move_20 >= CAST(:target_forecast AS numeric) AS hit10_20
+        move_20 >= CAST(:target_forecast AS numeric) AS hit10_20,
+        move_20::float8 AS move_20
     FROM ranked
 )"""
 
@@ -157,7 +158,7 @@ SELECT
 
 # The labels of every symbol of the universe of every decided session whose window is stored: the session's base rate
 # for the report of Phase 2 step 9, from the same rules as the decisions' own labels.
-_UNIVERSE = text(_LABELS + "\nSELECT t, symbol, hit, hit10_20 FROM labels")
+_UNIVERSE = text(_LABELS + "\nSELECT t, symbol, hit, hit10_20, return_20, move_20 FROM labels")
 
 
 class Counts(NamedTuple):
@@ -178,10 +179,17 @@ def fill_outcomes(connection: Connection, is_working_day: Callable[[dt.date], bo
     return Counts(*connection.execute(_FILL, _params(first, last, is_working_day)).one())
 
 
+class Known(NamedTuple):
+    hit: bool  # top20_20
+    hit10_20: bool
+    return_20: float  # from the open of t+1
+    move_20: float  # close of t+HORIZON over close of t, minus 1: what the forecast deciders forecast
+
+
 def universe_labels(
     connection: Connection, is_working_day: Callable[[dt.date], bool]
-) -> dict[tuple[dt.date, str], tuple[bool, bool]]:
-    """(t, symbol) -> (`top20_20`, `hit10_20`) for every symbol of the universe of every decided session whose window
+) -> dict[tuple[dt.date, str], Known]:
+    """(t, symbol) -> its labels and returns for every symbol of the universe of every decided session whose window
     is stored, recomputed now, decided or not: a session's base rate is the share of its universe that is a hit."""
     first, last = connection.execute(
         text("SELECT (SELECT min(date) FROM vn_stock_decisions), (SELECT max(date) FROM vn_stock_prices)")
@@ -189,7 +197,7 @@ def universe_labels(
     if first is None or last is None:
         return {}
     rows = connection.execute(_UNIVERSE, _params(first, last, is_working_day))
-    return {(t, symbol): (hit, hit10_20) for t, symbol, hit, hit10_20 in rows}
+    return {(t, symbol): Known(*known) for t, symbol, *known in rows}
 
 
 def _params(first: dt.date | None, last: dt.date | None, is_working_day: Callable[[dt.date], bool]) -> dict:
