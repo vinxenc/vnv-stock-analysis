@@ -13,9 +13,11 @@
 - **Regime**: up when the equal-weight index (the mean one-day change of every stored symbol within MAX_MOVE,
   compounded) is above its REGIME_SESSIONS-session average on t, from bars up to t only; None before that.
 - **Forecasts** (Phase 4's go rule, on `hit10_20`): per session, the rank IC (Spearman) of a forecast decider's
-  probability with `return_20` over its rows there; per period, the mean of its sessions' ICs; the mean and t over the
-  periods. The MAE of the step-20 median (`input.quantiles_20` at 0.5, as a move from the close of t) against
-  `move_20`, next to the random walk's (a move of 0) on the same rows.
+  probability with `return_20` over its rows there; per period, the mean of its sessions' ICs, and their mean (both
+  descriptive). Its t is on every HORIZON-th session, whose outcomes do not overlap, averaged over the HORIZON offsets
+  (as `research/walk_forward.nonoverlap_t`): adjacent periods share most of their 20-session returns. The MAE of the
+  step-20 median (`input.quantiles_20` at 0.5, as a move from the close of t) against `move_20`, next to the random
+  walk's (a move of 0) on the same rows.
 """
 
 import datetime as dt
@@ -111,26 +113,29 @@ class Forecast(NamedTuple):
     sessions: int  # with a rank IC: 2 rows or more, the probabilities and the returns not all equal
     periods: int
     ic: float | None  # mean over the periods of the mean rank IC of their sessions
-    t: float | None  # of the IC over the periods
+    t: float | None  # of the IC on every HORIZON-th session, averaged over the offsets that have one
     buys: float | None  # hit10_20 rate of the buys
     every: float | None  # hit10_20 rate of every row
     mae: float | None  # of the step-20 median, on the rows that stored one
     walk: float | None  # of the random walk, on the same rows
 
 
-def forecast_stat(answers: Sequence[Answer], period: dict[dt.date, int]) -> Forecast:
-    """One forecast decider's rows; `period`: each session's period."""
+def forecast_stat(answers: Sequence[Answer], position: dict[dt.date, int]) -> Forecast:
+    """One forecast decider's rows; `position`: each session's index among the stored sessions, from the anchor."""
     sessions: dict[dt.date, list[Answer]] = defaultdict(list)
     for a in answers:
         sessions[a.session].append(a)
-    ics: dict[int, list[float]] = defaultdict(list)
+    ics: dict[int, list[float]] = defaultdict(list)  # by period
+    offsets: dict[int, list[float]] = defaultdict(list)  # by position modulo HORIZON: outcomes that do not overlap
     for day, rows in sessions.items():
         try:
             ic = correlation([a.probability for a in rows], [a.return_20 for a in rows], method="ranked")
         except StatisticsError:  # fewer than 2 rows, or one side all equal: no rank IC that session
             continue
-        ics[period[day]].append(ic)
+        ics[position[day] // HORIZON].append(ic)
+        offsets[position[day] % HORIZON].append(ic)
     means = [fmean(values) for values in ics.values()]
+    stats = [t for values in offsets.values() if (t := _t(values)) is not None]
     buys = [a.hit10_20 for a in answers if a.buy]
     scored = [a for a in answers if a.median is not None]
     return Forecast(
@@ -138,7 +143,7 @@ def forecast_stat(answers: Sequence[Answer], period: dict[dt.date, int]) -> Fore
         sessions=sum(len(values) for values in ics.values()),
         periods=len(means),
         ic=fmean(means) if means else None,
-        t=_t(means),
+        t=fmean(stats) if stats else None,
         buys=fmean(buys) if buys else None,
         every=fmean(a.hit10_20 for a in answers) if answers else None,
         mae=fmean(abs(a.median - a.move_20) for a in scored) if scored else None,
@@ -278,22 +283,23 @@ def report(
         shown = "; ".join(f"{n / BINS:.1f}: {rows}, {p:.2f}, {_pct(rate)}" for n, rows, p, rate in bins)
         lines.append(f"| {key} | {'hit10_20' if forecast else 'top20_20'} | {len(mine)} | {brier:.3f} | {shown} |")
     if forecasts := sorted({a.key for a in answers if a.forecast}):
-        period = {a.session: (position[a.session] - first) // HORIZON for a in answers}
+        since = {a.session: position[a.session] - first for a in answers}
         lines += [
             "",
             "## Forecasts on hit10_20",
             "",
             "Rank IC: per session, the Spearman correlation of the probability with `return_20` over the decider's rows"
-            " (a session needs 2 rows that differ); per period, the mean of its sessions'; the mean and t over the"
-            " periods. MAE: of the step-20 median as a move from the close of t, against `move_20`, next to the random"
-            " walk's (a move of 0). Go (Phase 4): t >= 2 and MAE <= random walk.",
+            " (a session needs 2 rows that differ); per period, the mean of its sessions'; their mean. t: on every"
+            f" {HORIZON}th session (outcomes that do not overlap), averaged over the {HORIZON} offsets. MAE: of the"
+            " step-20 median as a move from the close of t, against `move_20`, next to the random walk's (a move of"
+            " 0). Go (Phase 4): t >= 2 and MAE <= random walk.",
             "",
             "| Decider | Rows | Sessions | Periods | Rank IC | t | hit10_20, buys | hit10_20, every row | MAE, median |"
             " MAE, random walk |",
             "|---|---|---|---|---|---|---|---|---|---|",
         ]
         for key in forecasts:
-            f = forecast_stat([a for a in answers if a.key == key], period)
+            f = forecast_stat([a for a in answers if a.key == key], since)
             cells = [key, str(f.rows), str(f.sessions), str(f.periods), _num(f.ic), _num(f.t), _pct(f.buys)]
             mae = ["—" if v is None else f"{v:.2%}" for v in (f.mae, f.walk)]  # close: the go rule compares them
             lines.append("| " + " | ".join([*cells, _pct(f.every), *mae]) + " |")

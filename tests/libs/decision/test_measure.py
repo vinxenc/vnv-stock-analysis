@@ -90,7 +90,7 @@ def answer(
 
 def test_the_rank_ic_is_averaged_per_period_and_the_mae_set_beside_the_random_walk() -> None:
     days = [DAY + dt.timedelta(days=n) for n in range(5)]
-    period = {days[0]: 0, days[1]: 0, days[2]: 1, days[3]: 1, days[4]: 1}
+    position = {days[0]: 0, days[1]: HORIZON, days[2]: 2 * HORIZON, days[3]: 1, days[4]: HORIZON + 1}
 
     def row(n: int, probability: float, return_20: float, **kwargs: float | None) -> Answer:
         return answer(f"S{probability}", "fc", probability, False, session=days[n], return_20=return_20, **kwargs)
@@ -100,13 +100,14 @@ def test_the_rank_ic_is_averaged_per_period_and_the_mae_set_beside_the_random_wa
     rows += [row(2, 0.1, 0.01, median=0.05, move_20=0.10), row(2, 0.2, 0.02, median=-0.02, move_20=0.0)]  # IC 1
     rows += [row(3, 0.5, 0.01, hit10_20=True)]  # one row: no IC
     rows += [row(4, 0.4, 0.01), row(4, 0.4, 0.02)]  # one probability: no IC
-    # period 0: (1 - 0.5) / 2 = 0.25, period 1: 1; mean 0.625, sd 0.530, t = 0.625 / (0.530 / sqrt 2) = 1.67
-    assert forecast_stat(rows, period) == Forecast(
+    # periods 0, 1, 2: ICs 1, -0.5, 1, mean 0.5. The t is on offset 0 only (offset 1 has no IC): positions 0, 20 and 40,
+    # whose outcomes do not overlap; sd 0.866, t = 0.5 / (0.866 / sqrt 3) = 1
+    assert forecast_stat(rows, position) == Forecast(
         rows=11,
         sessions=3,
-        periods=2,
-        ic=pytest.approx(0.625),
-        t=pytest.approx(5 / 3),
+        periods=3,
+        ic=pytest.approx(0.5),
+        t=pytest.approx(1.0),
         buys=pytest.approx(1 / 3),  # 3 buys (p >= 0.35), one hit10_20
         every=pytest.approx(1 / 11),
         mae=pytest.approx((0.05 + 0.02) / 2),
