@@ -333,4 +333,7 @@ def test_the_universe_labels_cover_every_symbol_of_a_decided_session(market: Eng
     decide(market, "A")  # one decision is enough: the base rate is over the whole universe
     with market.connect() as connection:
         labels = universe_labels(connection, lambda day: day.weekday() < 5)
-    assert labels == {(S[0], s): (s == "F", s == "F") for s in "ABCDEF"}
+    assert {key: (known.hit, known.hit10_20) for key, known in labels.items()} == {
+        (S[0], s): (s == "F", s == "F") for s in "ABCDEF"
+    }
+    assert labels[S[0], "F"].move_20 == pytest.approx(11.1 / 10 - 1)
