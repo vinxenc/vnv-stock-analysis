@@ -48,7 +48,7 @@ jobs:
       SQL_LOG_ENABLE: "1"  # log every SQL statement (libs.db.connect)
     services:
       postgres:  # same server as docker-compose.yml; tests/conftest.py recreates the vnv_test database and runs the migrations on it
-        image: postgres:17
+        image: postgres:18
         env:
           POSTGRES_USER: vnv
           POSTGRES_PASSWORD: vnv
