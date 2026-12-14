@@ -1,4 +1,4 @@
-# Phase 8 — Long-term selection: a growth list and a moat list
+# Phase 8 — Long-term selection: a growth list, a moat list and a bank list
 
 Status: **planned** (user, 2026-12-12). Nothing is built. Step 1 (data survey) and step 2 (open decisions) come first: every later step depends on them. Work through the checklist in order: one step = one PR.
 
@@ -8,7 +8,7 @@ Phases 1 to 7 answer a short-term question (buy for 20 sessions). The user wants
 
 ## Decisions (user, 2026-12-12)
 
-Two separate lists, each answering its own question. A symbol on both is the strongest.
+Three separate lists, each answering its own question (user, 2026-12-13: the banks get a list of their own; the 2026-12-12 plan had two). A non-bank on both the growth and the moat list is the strongest. **Banks are screened only by the bank list**, never by the first two: their statements have no revenue line and no borrowings, and cash is their inventory.
 
 **1. Growth list**
 
@@ -26,10 +26,23 @@ Two separate lists, each answering its own question. A symbol on both is the str
 - d. Revenue and profit grow **more than 5%**.
 - e. Its business **fits the government's direction** (policy priorities).
 
+**3. Bank list** (user, 2026-12-13)
+
+- The criteria are settled in step 2 ("Bank list"); proposed there: growth of total operating income and of the profit to the parent, asset quality (NPL ratio), funding (CASA share), capital (equity over total assets), P/B against its own 5-year average, cash dividends.
+
+**Data sources** (user, 2026-12-13; from the survey in step 1.1)
+
+- **Financial statements**: Vietcap IQ first, then VNDirect, then CafeF. A provider is used for a symbol only when the one before it fails: an error, no statement for the period, or a statement **missing a field the screens need** (PR #61 review, third pass); the next provider is then asked for the missing fields only. Provenance is kept **per field**: each stored statement line keeps the provider it came from and that provider's date, so one period may mix lines from two providers.
+- **Bank NPL and CASA**: a sync of their own, apart from the statements: Vietcap IQ (its `NOTE` section) first, Simplize when it fails.
+- **A weekly cron job**: each run works out which quarter's statements are due, then fetches only the symbols that miss **any** period from the start of the backfill up to that quarter; a symbol that has them all is skipped. So a period every provider failed on is retried on every later run, also once a newer quarter is due (PR #61 review). Details (PR #61 review, second pass):
+  - **Which periods a symbol needs**: from the later of the backfill start and the company's first period, the earliest period **any of the three** providers has listed for it so far (a company founded in 2025 has no 2018 statements). That first period can only move earlier, never later: no list is trusted to prove a period predates the company (PR #61 review, fourth pass). Every period from it on that is still missing stays due on every weekly run (2018 Q1 failing while Q2 arrives keeps Q1 due). The periods between the backfill start and it are asked again by the monthly refresh (below), whose calls return each provider's whole period list anyway; one that turns up moves the first period earlier and becomes due. A symbol no provider has served yet is tried on every run.
+  - **When a period is present**: every field the screens need is there. Non-banks: revenue, profit to the parent, operating cash flow, cash, short-term investments, total assets, equity, short- and long-term borrowings, charter capital (1a, 1b, 1c, 2d, the exclusions). Banks: total operating income, net interest income, profit to the parent, total assets, equity, gross loans, customer deposits, charter capital (NPL and CASA have their own table). A period missing one stays due, so CafeF's summary (no cash flow, no borrowings) is stored but Vietcap and VNDirect are tried again on later runs. A criterion whose field is still missing is **not evaluated** for that symbol: it never passes, and the report lists it.
+  - **Audited annual, reviewed half-year**: see step 2, "The skip rule and the audited annual report".
+
 ## What the system has (2026-12-12)
 
 - **Have**: daily OHLCV of 406 HOSE symbols from 2019-01-02 (`vn_stock_prices`); the symbol list `data/hose_symbols.csv` (code, names, listing date; no sector); VNDirect's `api-finfo v4/events` (`libs/prices/vndirect.py`), called by `scripts/vn_stock_dividend_history.py` for ex-rights dates, which knows the event type (cash or stock dividend, bonus, rights) but stores no amount.
-- **Missing**: financial statements, shares outstanding, P/E and P/B, dividend amounts, foreign buy/sell and remaining room, shareholder structure (state ownership), ICB sector codes, audit opinions, warning/control status. No dependency fetches fundamentals (no `vnstock`).
+- **Missing**: financial statements, shares outstanding, P/E and P/B, dividend amounts, foreign buy/sell and remaining room, fund holdings and ETF flows, shareholder structure (state ownership), ICB sector codes, audit opinions, warning/control status. No dependency fetches fundamentals (no `vnstock`).
 - **Universe caveat**: the universe is the fixed CSV, so delisted symbols are absent by design (survivorship bias, worse at a multi-year horizon).
 
 | Criterion | Data it needs | Have? |
@@ -39,6 +52,7 @@ Two separate lists, each answering its own question. A symbol on both is the str
 | 1c valuation | EPS, book value, shares outstanding, point in time | Prices only |
 | 1d, 2c dividends | Ex-date, kind, cash per share, stock ratio | Kind only |
 | 1e foreign flow | Daily foreign buy/sell, remaining room | No |
+| Not decided (step 2) | Fund holdings, ETF flows and rebalancing | No |
 | 2a state owner | Shareholder structure | No |
 | 2b industry top 3 | ICB codes and revenue | No |
 | 2e policy fit | None: a list the user keeps | — |
@@ -47,48 +61,145 @@ Two separate lists, each answering its own question. A symbol on both is the str
 
 ### 1. Data survey
 
-The `researcher` agent surveys the sources and writes one table into this plan: per dataset, the source chosen, history length, whether it carries a **publication date**, whether it keeps **delisted** symbols, the licence and the rate limits. Candidates: the `vnstock` library (VCI and TCBS APIs), VNDirect's other `api-finfo` endpoints, SSI.
+One dataset at a time (user, 2026-12-13): the `researcher` agent surveys it, the user reads the result, then the next one. Candidates: the `vnstock` library (VCI and TCBS APIs), VNDirect's other `api-finfo` endpoints, SSI, the fund managers' own reports.
 
-- [ ] Financial statements, quarterly and annual: revenue, profit attributable to the parent, operating cash flow, cash and short-term investments, total assets, equity, debt, shares outstanding, **with the publication date**, from 2019 at least.
-- [ ] Dividends: does VNDirect's `events` already carry the cash per share and the stock ratio? Otherwise another source.
-- [ ] Foreign trading: daily foreign buy and sell (volume, value) and remaining foreign room, from 2019.
-- [ ] Shareholder structure: state ownership (SCIC, ministries), and whether its history exists or only a snapshot.
-- [ ] ICB sector codes (level 3 and 4) for every symbol.
-- [ ] Audit opinion (qualified or not) and warning/control status.
-- [ ] Delisted symbols: does any source list HOSE symbols delisted since 2019, with their history?
-- [ ] Licence and terms of each source chosen (personal, non-commercial use), and its rate limits.
-- [ ] Done when: every dataset has a source, or is dropped with its criterion.
+Every dataset answers the same questions, written as one row of the table below: the source chosen (and the ones rejected, why), the fields it gives, the history length (2019 at least), whether it carries a **publication date** (point in time), whether it keeps **delisted** symbols, the licence and terms (personal, non-commercial use) and the rate limits. A dataset with no usable source is dropped with its criterion.
+
+| Dataset | Source | Fields | History | Publication date | Delisted | Licence | Rate limit |
+|---|---|---|---|---|---|---|---|
+| 1.1 Financial statements (1st) | Vietcap IQ `iq-insight-service/v1/company/{SYM}/financial-statement` | Full BS, IS, CF, notes; named codes with a label endpoint | Quarters and years from 2018 | `publicDate`, `createDate`, `updateDate` from 2018 | Not tested | Unofficial, no published terms | Not measured |
+| 1.1 Financial statements (2nd) | VNDirect `api-finfo v4/financial_statements` | Full statements, numeric `itemCode` with no labels | From 2005 nominally; before 2019-12 backfilled | `createdDate`, `modifiedDate`, real from 2019-12 | Not tested | Unofficial, no published terms | Not measured |
+| 1.1 Financial statements (3rd) | CafeF `apiweb.cafef.vn/api/v1/BCTC/GetReportSummary` | Summary IS and BS only (no cash flow, no borrowings split), labelled codes | Quarters from about 2006, years from about 2005 | None (only an "audited" flag) | Not tested | Unofficial; robots allows all | Not measured |
+
+#### 1.1 Financial statements
+
+**At least 3 providers, so each one can fall back on the next; crawling a website is accepted** (user, 2026-12-13). A fallback without dates still gives the figures, but **a figure's date always comes from the same provider's row** (PR #61 review: another provider's date may be older than the revision this one serves): the provider's own date (Vietcap `publicDate`, VNDirect `modifiedDate`); with none (CafeF, VNDirect before 2019-12), the legal-deadline estimate for a period that closed before the first sync, the fetch date for any later one (step 2, "Publication date of a statement"). Each provider needs its own map to the common fields (its codes, the bank layout apart), and providers may differ on restated figures.
+
+Compared 2026-12-13 (`researcher` for the leads and the wrappers' source code; the endpoints below replayed live with curl or read in the browser's network log, for FPT and VCB):
+
+| Provider | Live-verified? | Access | What it gives | Dates | Verdict |
+|---|---|---|---|---|---|
+| **Vietcap IQ** | Yes (200, FPT and VCB) | `GET https://iq.vietcap.com.vn/api/iq-insight-service/v1/company/{SYM}/financial-statement?section=BALANCE_SHEET` (also `INCOME_STATEMENT`, `CASH_FLOW`, `NOTE`), header `Referer: https://trading.vietcap.com.vn/`, gzip; labels at `.../financial-statement/metrics` | Full statements, `quarters` (35, from 2018 Q1) and `years` (8, from 2018). FPT: net sales `isa3`, profit to parent `isa22`, OCF `cfa18`, cash `bsa2`, short-term investments `bsa5`, total assets `bsa53`, owner's equity `bsa78`, short-term borrowings `bsa56`, long-term `bsa71`. Banks use their own codes (`isb*`, VCB's `isa3` is 0): a second map. Shares outstanding not found yet (charter capital / 10,000) | `publicDate` per row, real from 2018 (FPT 2018Q1: 2018-05-02). Annual 2025: `createDate` 2026-01-27, `publicDate` and `updateDate` 2026-03-20, so it too keeps only the audited version, dated from when it was stored | **1st** |
+| **VNDirect** | Yes | See below | Full statements, numeric `itemCode` with no labels | Real from 2019-12 only | **2nd** |
+| **CafeF** | Yes (200, FPT and VCB) | `GET https://apiweb.cafef.vn/api/v1/BCTC/GetReportSummary?symbol=FPT&pageIndex=1&pageSize=4&reportType=ALL&TypeTime=QUY` (`TypeTime=NAM` for years); also `api/v2/BCTC/FinancialIndicators` | Summary only: 14 IS lines (net revenue `KQKD_2`, profit to parent `KQKD_14`, EPS) and 20 BS lines (cash `CDKT_18`, short-term investments `CDKT_19`, total assets `CDKT_27`, liabilities split short/long, equity `CDKT_31`, charter capital `CDKT_32`). No cash flow, no borrowings apart from other debt. 83 quarters (from about 2006), 21 years | None; years carry "Đã kiểm toán" | **3rd**, figures only |
+| Yahoo Finance | Partly | `query2.finance.yahoo.com/ws/fundamentals-timeseries/...FPT.VN` | Net income for 3 quarters, revenue empty | `asOfDate` only | Rejected: too thin |
+| Vietstock | Blocked | `finance.vietstock.vn/data/CDKT_GetListReportData` | — | — | Rejected: answers "RequestUpgradeAccount_Permission" (paid account) |
+| TCBS | Blocked | `apipubaws.tcbs.com.vn/tcanalysis/v1/finance/{SYM}/incomestatement` | — | — | Rejected: 403, Cloudflare challenge |
+| FireAnt | Blocked | `restv2.fireant.vn/symbols/{SYM}/fundamental` | — | — | Rejected: 401, needs a bearer token; robots disallows `/api/` |
+| SSI, KBS, MBS, DNSE | No endpoint | — | KBS's wrappers call Vietcap IQ; the others serve market data only | — | Rejected |
+| Simplize, 24HMoney | Not found | Endpoints not found | — | — | Leads, not checked further |
+| SSC disclosure portal (`congbothongtin.ssc.gov.vn`) | No | Host does not resolve (curl and browser, 2026-12-13); may need a Vietnamese network | Filed PDFs; two dates per filing (received, disclosed) | Would be the true publication date before 2018 | Open: find its current address |
+
+VNDirect, surveyed first (`researcher`, the dates re-checked by a live call). Source: VNDirect `https://api-finfo.vndirect.com.vn/v4/financial_statements?q=code:FPT~reportType:QUARTER`, already the host of the `events` call, no auth. Each row: `code, itemCode, reportType, modelType, numericValue, fiscalDate, createdDate, modifiedDate`; VCB has 178 items a quarter, FPT 189. `v4/financial_models` and the guessed label endpoints (`financial_statement_items`, `financial_items`, `items`) return nothing.
+
+- [x] Quarterly and annual: served (QUARTER, ANNUAL). Revenue, profit attributable to the parent, operating cash flow, cash, short-term investments, total assets, equity, debt and shares outstanding are in there, but **under numeric codes**.
+- [ ] **The `itemCode` map** (open): match one FPT quarter's codes against its published statements, then one VCB quarter (bank layout); securities firms and insurers too if their `modelType` differs. Only a guess so far: FPT `11000` ≈ 2.25e13 in 2020Q3, total assets.
+- [x] **Publication date**: `createdDate` is real from 2019-12 on (FPT 2024Q1: created 2024-04-23; 2020Q3: 2020-10-26). Every row of an earlier period was created on 2019-12-01 (backfill), so the date is not usable there.
+- [x] **Overwrites, a look-ahead trap**: FPT's ANNUAL 2025 was created 2026-01-27 (the unaudited Q4 report) and modified 2026-03-20 (the audited one); the value is overwritten, the first one is not kept. So a row's value is known from its `modifiedDate`, not its `createdDate`; history keeps only the last value.
+- [x] **Legal deadlines** (Circular 96/2020/TT-BTC, from an unofficial English translation; the official text refused the fetch, check the separate vs consolidated split in Vietnamese): quarterly 20 days after the quarter end (art. 14.3.c; 30 days for a parent company); half-year reviewed 45 days (art. 14.2.c; parent 60); annual audited 90 days (art. 10.1.c via art. 14.1). A proxy publication date for periods before 2019-12: the period end plus the deadline.
+- [ ] `vnstock` VCI (fallback): named fields (`total_assets`, `cash_and_equivalents`, `short_term_investments`, `short_term_debt`, `long_term_debt`, `total_equity`, `share_capital`, `total_revenue`, `net_income`, `operating_cash_flow`), **no publication date**; from vnstock 3.2.0 docs, its endpoint and history depth not checked. Licence (vnstocks.com): Community edition for personal, study and research use, no redistribution; the data's own terms are the source's.
+- [ ] Delisted symbols, rate limits: not tested (with 1.8).
+
+**Banks** (user, 2026-12-13: survey the banks too). A bank's statements have their own layout: no revenue line and no borrowings, and cash is its inventory, so 1b does not apply to it. The lines a bank screen needs, matched on VCB 2026 Q3 (billion VND) across the three providers (VNDirect's codes found by matching the values against Vietcap's; all three live-verified; the NPL and CASA lines also checked on MBB and ACB, from 2018 Q1):
+
+| Line | VCB 2026 Q3 | Vietcap IQ | VNDirect `itemCode` | CafeF (bank template) |
+|---|---|---|---|---|
+| Net interest income | 20,386 | `isb27` | `421900` | `KQKD_2` |
+| Total operating income (the bank's "revenue") | 25,431 | `isb38` | `421701` | Sum of `KQKD_2` to `KQKD_8` |
+| Provision for credit losses | 6,184 | `isb41` | `422900` | `KQKD_11` |
+| Profit attributable to the parent | 9,033 | `isa22` | `23000` | `KQKD_14` |
+| Total assets | 2,682,409 | `bsa53` | `12700` | `CDKT_29` |
+| Loans to customers, gross | 1,816,093 | `bsb104` | `412100` | — (net only, `CDKT_23`) |
+| Deposits from customers | 1,781,703 | `bsb113` | `413300` | `CDKT_33` |
+| Owner's equity | 253,761 | `bsa78` | `14000` | `CDKT_38` |
+| Charter capital (shares = / 10,000 VND) | 83,557 | `bsa80` | `14110` | — |
+| Operating cash flow | −49,548 | `cfa18` | `32000` | — |
+| Loans by grade, groups 3, 4, 5 (NPL) | 2,571; 1,657; 8,589 | `nob42`, `nob43`, `nob44` (section `NOTE`) | Not found | — |
+| Current (demand) deposits (CASA) | 566,126 | `nob66` (section `NOTE`) | Not found | — |
+
+- [x] Vietcap IQ is the only one of the three with the notes (NPL by grade, CASA, deposits by term, interest income by source), from 2018 Q1. VNDirect and CafeF give the statements only.
+- [x] **More NPL and CASA sources** (user, 2026-12-13; checked live the same day):
+  - **Simplize**, a fallback for both, but short: `GET https://api2.simplize.vn/api/company/fi/ratio/{SYM}?period=Q&size=12`, header `Referer: https://simplize.vn/`, no login. `industryGroup` "BANK"; per quarter `op41` = NPL ratio (VCB 2026 Q3: 0.7058%, equal to groups 3 to 5 over gross loans from Vietcap) and `op40` = CASA share (31.77%, equal to `nob66` / `nob65`), next to NIM, CIR, ROE and the raw statement lines (`bs*`, `is*`). **Only the last 12 quarters** without login (`size` above 12, `period=Y` or a `page` answer 401 or repeat page 1); no publication date (`periodDate` only). Enough for a running check from today, not for history.
+  - VNDirect `v4/ratios`: price and market ratios only (72 codes for VCB), no NPL or CASA; its statements have no notes.
+  - CafeF `FinancialIndicators`: EPS, BVPS, P/E, P/B, ROE, ROA only (and zeros for VCB's 2025).
+  - 24HMoney: its financial-report page fetched no statement data.
+  - WiChart now redirects to WiData (widata.vn), which offers an MCP connection; not checked (likely paid).
+  - Not reachable without an account: Vietstock (paid, checked); FiinTrade (a paid product, not checked). The banks' own quarterly reports (PDF notes) carry both, a last-resort source per bank.
+- [ ] Securities firms and insurers: a third and fourth layout; not surveyed. (VCB's own rows carry `modelType` 101, 102 and 103, so that field does not mark a bank.)
+
+#### 1.2 Dividends
+
+- [ ] Does VNDirect's `events` (already called) carry the cash per share and the stock ratio? Otherwise another source.
+- [ ] Ex-date, payment date, kind (cash, stock, both), cash per share, stock ratio, from 2019.
+
+#### 1.3 Foreign trading
+
+- [ ] Daily foreign buy and sell per symbol: volume and value, matched and put-through apart.
+- [ ] Remaining foreign room (and the foreign ownership limit) per day, or only today's.
+
+#### 1.4 Fund holdings and flows
+
+- [ ] Which funds hold which symbols: ETFs (VN30, VNFIN Lead, Diamond, FTSE Vietnam, VNM ETF, Fubon) and open-ended funds (Dragon Capital, VinaCapital, SSIAM, …), their weights, per month or quarter, and since when.
+- [ ] ETF flows (creation and redemption, net per day or week) and the index reviews' rebalancing (symbols added or removed, announced and effective dates).
+- [ ] How the funds' data is used is not decided yet (step 2).
+
+#### 1.5 Shareholder structure
+
+- [ ] State ownership (SCIC, ministries, state groups) and other large shareholders, per symbol.
+- [ ] Whether its history exists, or only today's snapshot.
+
+#### 1.6 ICB sector codes
+
+- [ ] ICB level 3 and 4 for every symbol, and its history if a company changed sector.
+
+#### 1.7 Audit opinion and warning status
+
+- [ ] Audit opinion per annual and half-year statement (clean, qualified, adverse, disclaimer).
+- [ ] Warning, control and suspension status per symbol, with dates.
+
+#### 1.8 Delisted symbols
+
+- [ ] A list of HOSE symbols delisted (or moved to HNX or UPCoM) since 2019, with the date, and whether their prices and statements are still served.
+
+Done when: every dataset has its row, or is dropped with its criterion.
 
 ### 2. Open decisions (user)
 
 Each one is settled and written into "Decisions" before any number is computed.
 
 - [ ] **1a, 2d growth**: "each year" (every year-on-year change above the threshold) or a 3-year CAGR; profit = attributable to the parent, before or after one-off items; a guard against a low base (a bad year followed by a rebound).
-- [ ] **1b cash share**: the threshold; cash alone, or cash plus term deposits; or **net cash** (cash minus debt) instead; banks, securities firms and insurers excluded (cash is their inventory) or measured otherwise.
+- [ ] **1b cash share**: the threshold; cash alone, or cash plus term deposits; or **net cash** (cash minus debt) instead; banks have their own list (no 1b); securities firms and insurers excluded (cash is their inventory) or measured otherwise.
 - [ ] **1c valuation**: P/E or P/B per sector (suggested: P/B for banks, securities, real estate; P/E for the rest); "low" = below the 5-year median, or below the median minus a margin.
 - [ ] **1d dividend score**: the scale (a stock dividend is dilution, not cash: suggested cash 5, stock 1, both 6), or score by the cash dividend yield; what counts as a missed year.
 - [ ] **1e foreign flow**: "continuously" over which window (suggested: the 60-session net buy above 0 and at least 4 of the last 6 months net buying); a symbol at its foreign room limit passes (foreigners cannot buy it).
+- [ ] **Publication date of a statement** (from 1.1; proposed): the date of the provider that served the figure, never another's: Vietcap's `publicDate` (from 2018), VNDirect's `modifiedDate` (from 2019-12). With no such date (CafeF; VNDirect before 2019-12; every period before 2018, which the 3-year growth screen needs), the period end plus the legal deadline (quarter 30 days, half-year 60, year 90: the parent's, the later one), **stored as an estimate** (a flag next to `published_on`). Its limit (PR #61 review): a filing later than its deadline, or a figure restated after it, looks known too early; accepted for the backfill only, because late filings are rare and dropping the estimates would empty the growth screen before 2021. From the first sync on, no estimate: a figure with no provider date gets its fetch date, and each pull is stored with its fetch date, so an overwrite never backdates a revised value. The report marks a list result that rests on an estimated date.
+- [ ] **Bank list** (from 1.1; a list of its own, user, 2026-12-13): which banks (ICB banks, all on HOSE); the thresholds, proposed: total operating income and profit to the parent growing more than 10% a year over 3 years; NPL ratio (groups 3 to 5 over gross loans) under a ceiling (2%?); CASA share above a floor; equity over total assets above a floor; P/B under its own 5-year average; cash dividends in each of the last 3 years.
+- [x] **The skip rule and the audited annual report** (from the weekly sync; decided by the user, 2026-12-13, as proposed): a symbol that has a period is skipped, but its annual report is first stored unaudited (FPT 2025: in January) and overwritten by the audited one (March), at both Vietcap and VNDirect. Decided: a symbol's annual report counts as present only once it is audited; until then the weekly run fetches it again. Amended after the PR #61 review (second pass), since Vietcap and VNDirect carry no audit flag (Vietcap's rows: `createDate`, `updateDate`, `publicDate` only; VNDirect's: `createdDate`, `modifiedDate`):
+  - **Annual**: audited when CafeF marks the year "Đã kiểm toán" (its annual rows carry it, FPT and VCB 2018 to 2025); CafeF is then asked for that flag only, the figures still come from Vietcap first. Whether CafeF shows something else before the audit is not seen yet (every year checked was audited): check it on the 2026 annual reports, January to March 2027. With CafeF failing, the year counts as present once fetched after the 90-day deadline.
+  - **Half-year**: no provider flags the review (CafeF's quarters carry an empty status): present once fetched after 60 days (the parent company's deadline, used for every symbol; 45 days for a stand-alone company).
+  - **Late audits, late reviews, restatements**: the first run of each month refetches every symbol's last 4 quarters and last 2 years from the provider that served them, and stores any changed value as a new pull. Each symbol keeps the date of its last successful refresh; a refresh that fails stays due and is retried on every weekly run until it succeeds (PR #61 review, third pass). The limit: a screen can use the earlier figure for up to a month after the revision, plus however long the providers stay down.
+- [ ] **Funds** (added by the user, 2026-12-13): what fund data says, and where it goes: a criterion of a list (funds adding to a symbol), a part of 1e (foreign flow net of the ETFs), or only a column of the report.
 - [ ] **2a state owner**: the threshold (50%? 20%?).
 - [ ] **2b industry top 3**: ranked by revenue within ICB level 3 or 4; how to treat conglomerates.
 - [ ] **2e policy fit**: the sector list, kept by the user in `data/policy_sectors.csv` and reviewed yearly.
 - [ ] **Exclusions** (any one removes a symbol; proposed): qualified audit opinion; operating cash flow negative two years running; shares outstanding growing more than 10% a year; warning or control status; turnover under 5 billion VND a day.
 - [ ] **Buy condition** (when, not which; proposed): on a list, valuation under its 5-year average, **close above its MA200** (no falling knife); buy in 2 or 3 tranches; optionally the market above its MA200.
 - [ ] **Sell condition** (proposed, no technical stop): off the list two reporting periods running, an exclusion hits, or valuation above the 5-year average plus one standard deviation.
-- [ ] **Calendar**: lists refreshed after the audited annual reports (April) and the reviewed half-year reports (August); daily only the foreign flow and the buy condition.
+- [ ] **Calendar** (statements synced weekly, user, 2026-12-13): lists refreshed after the audited annual reports (April) and the reviewed half-year reports (August); daily only the foreign flow and the buy condition.
 
 ### 3. Tables and sync jobs
 
-- [ ] Migrations (names `vn_stock_<thing>`; fixed value sets as `CHECK` constraints, CLAUDE.md): `vn_stock_financials` (per symbol, period, statement line; `published_on`), `vn_stock_dividends` (ex-date, kind, cash per share, stock ratio), `vn_stock_foreign_flows` (date, symbol, buy and sell, room), `vn_stock_companies` (ICB codes, state ownership, as of a date).
-- [ ] Sync jobs: financials after each reporting season, dividends with the existing events call, foreign flows daily; backfill from 2019.
+- [ ] Migrations (names `vn_stock_<thing>`; fixed value sets as `CHECK` constraints, CLAUDE.md): `vn_stock_financials` (per symbol, period, statement line; `published_on`, the provider, the fetch time), `vn_stock_bank_asset_quality` (per bank and quarter: NPL ratio and groups, CASA share; the provider, the fetch time, and the date it became known: Vietcap's `publicDate` of the `NOTE` row, else the fetch date, never the period date, since Simplize gives only that; each pull kept, as for the statements; PR #61 review), `vn_stock_dividends` (ex-date, kind, cash per share, stock ratio), `vn_stock_foreign_flows` (date, symbol, buy and sell, room), `vn_stock_companies` (ICB codes, state ownership, as of a date).
+- [ ] Sync jobs: financials **weekly** (a cron workflow; the due quarter worked out per run, symbols that have every needed period and field skipped, Vietcap > VNDirect > CafeF, the first run of each month refetching the last 4 quarters and 2 years; "Decisions", "Data sources"); bank NPL and CASA weekly in the same run, Vietcap > Simplize; dividends with the existing events call; foreign flows daily; backfill from 2018 (Vietcap's history; earlier years from VNDirect or CafeF if 3-year growth needs them).
 - [ ] `data/policy_sectors.csv` (step 2's list).
 
 ### 4. Screening logic
 
-- [ ] Pure functions over the stored rows, every criterion tested without a database: the two lists, the exclusions, the dividend score, the buy condition. **Point in time**: a statement counts from its publication date, never from its period end.
+- [ ] Pure functions over the stored rows, every criterion tested without a database: the three lists, the exclusions, the dividend score, the buy condition. **Point in time**: a statement counts from its publication date, never from its period end.
 
 ### 5. Report
 
-- [ ] A report of both lists after each reporting season, and the symbols that meet the buy condition, on the Telegram channel like the daily report.
+- [ ] A report of the three lists after each reporting season, and the symbols that meet the buy condition, on the Telegram channel like the daily report.
 
 ### 6. Evaluation
 
