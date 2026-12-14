@@ -30,10 +30,12 @@ Three separate lists, each answering its own question (user, 2026-12-13: the ban
 
 - The criteria are settled in step 2 ("Bank list"); proposed there: growth of total operating income and of the profit to the parent, asset quality (NPL ratio), funding (CASA share), capital (equity over total assets), P/B against its own 5-year average, cash dividends.
 
-**Data sources** (user, 2026-12-13; from the survey in step 1.1)
+**Data sources** (user, 2026-12-13 and 2026-12-14; from the surveys in steps 1.1 to 1.3)
 
 - **Financial statements**: Vietcap IQ first, then VNDirect, then CafeF. A provider is used for a symbol only when the one before it fails: an error, no statement for the period, or a statement **missing a field the screens need** (PR #61 review, third pass); the next provider is then asked for the missing fields only. Provenance is kept **per field**: each stored statement line keeps the provider it came from and that provider's date, so one period may mix lines from two providers.
 - **Bank NPL and CASA**: a sync of their own, apart from the statements: Vietcap IQ (its `NOTE` section) first, Simplize when it fails.
+- **Dividends** (2026-12-14): Vietcap IQ first, then CafeF, then VNDirect (step 1.2).
+- **Foreign trading** (2026-12-14): Vietcap IQ first, then VNDirect, then Simplize (step 1.3). Daily totals only: matched and put-through need not be told apart.
 - **A weekly cron job**: each run works out which quarter's statements are due, then fetches only the symbols that miss **any** period from the start of the backfill up to that quarter; a symbol that has them all is skipped. So a period every provider failed on is retried on every later run, also once a newer quarter is due (PR #61 review). Details (PR #61 review, second pass):
   - **Which periods a symbol needs**: from the later of the backfill start and the company's first period, the earliest period **any of the three** providers has listed for it so far (a company founded in 2025 has no 2018 statements). That first period can only move earlier, never later: no list is trusted to prove a period predates the company (PR #61 review, fourth pass). Every period from it on that is still missing stays due on every weekly run (2018 Q1 failing while Q2 arrives keeps Q1 due). The periods between the backfill start and it are asked again by the monthly refresh (below), whose calls return each provider's whole period list anyway; one that turns up moves the first period earlier and becomes due. A symbol no provider has served yet is tried on every run.
   - **When a period is present**: every field the screens need is there. Non-banks: revenue, profit to the parent, operating cash flow, cash, short-term investments, total assets, equity, short- and long-term borrowings, charter capital (1a, 1b, 1c, 2d, the exclusions). Banks: total operating income, net interest income, profit to the parent, total assets, equity, gross loans, customer deposits, charter capital (NPL and CASA have their own table). A period missing one stays due, so CafeF's summary (no cash flow, no borrowings) is stored but Vietcap and VNDirect are tried again on later runs. A criterion whose field is still missing is **not evaluated** for that symbol: it never passes, and the report lists it.
@@ -70,6 +72,12 @@ Every dataset answers the same questions, written as one row of the table below:
 | 1.1 Financial statements (1st) | Vietcap IQ `iq-insight-service/v1/company/{SYM}/financial-statement` | Full BS, IS, CF, notes; named codes with a label endpoint | Quarters and years from 2018 | `publicDate`, `createDate`, `updateDate` from 2018 | Not tested | Unofficial, no published terms | Not measured |
 | 1.1 Financial statements (2nd) | VNDirect `api-finfo v4/financial_statements` | Full statements, numeric `itemCode` with no labels | From 2005 nominally; before 2019-12 backfilled | `createdDate`, `modifiedDate`, real from 2019-12 | Not tested | Unofficial, no published terms | Not measured |
 | 1.1 Financial statements (3rd) | CafeF `apiweb.cafef.vn/api/v1/BCTC/GetReportSummary` | Summary IS and BS only (no cash flow, no borrowings split), labelled codes | Quarters from about 2006, years from about 2005 | None (only an "audited" flag) | Not tested | Unofficial; robots allows all | Not measured |
+| 1.2 Dividends (1st) | Vietcap IQ `iq-insight-service/v1/events?ticker={SYM}&eventCode=DIV,ISS` | Ex-date, record date, payout date, cash per share, ratio; stock dividends and bonus issues | From 2016 | `publicDate` | Not tested | Unofficial, no published terms | Not measured |
+| 1.2 Dividends (2nd) | CafeF `du-lieu/Ajax/PageNew/LichSuKien.ashx?Symbol={SYM}` | Ex-date and a line of text to parse (kind, rate or ratio) | From about 2010 | None | Not tested | Unofficial; robots allows all | Not measured |
+| 1.2 Dividends (3rd) | VNDirect `api-finfo v4/events` (already called) | Ex-date, payment date, cash per share, ratio; no record date | **From 2022 only** | `disclosureDate` | Not tested | Unofficial, no published terms | Not measured |
+| 1.3 Foreign trading (1st) | Vietcap IQ `iq-insight-service/v1/company/{SYM}/price-history` | Buy, sell, net volume and value (total, matched, put-through); room, limit, owned share | From 2019-01-02 at least | End of day | Not tested | Unofficial, no published terms | Not measured |
+| 1.3 Foreign trading (2nd) | VNDirect `api-finfo v4/foreigns` | Buy, sell, net volume and value (totals); room, total room | From 2018-08 | End of day | Not tested | Unofficial, no published terms | Not measured |
+| 1.3 Foreign trading (3rd) | Simplize `api2.simplize.vn/api/historical/quote/prices/{SYM}` | Buy, sell, net volume and value (totals); room | Whole listing, it seems (FPT: 4,982 sessions; 2019 checked) | End of day | Not tested | Unofficial, no published terms | Not measured |
 
 #### 1.1 Financial statements
 
@@ -129,13 +137,25 @@ VNDirect, surveyed first (`researcher`, the dates re-checked by a live call). So
 
 #### 1.2 Dividends
 
-- [ ] Does VNDirect's `events` (already called) carry the cash per share and the stock ratio? Otherwise another source.
-- [ ] Ex-date, payment date, kind (cash, stock, both), cash per share, stock ratio, from 2019.
+**Vietcap IQ first, then CafeF, then VNDirect** (user, 2026-12-14). Each endpoint replayed live with curl on 2026-12-14 for FPT and VCB; Vietcap's found in the browser's network log (company page, "Tin Tức & Sự Kiện", "Trả cổ tức - Phát hành thêm").
+
+- [x] **Vietcap IQ**: `GET https://iq.vietcap.com.vn/api/iq-insight-service/v1/events?ticker=FPT&fromDate=20160101&toDate=20261214&eventCode=DIV,ISS&page=0&size=100`, headers `Referer: https://trading.vietcap.com.vn/` and a browser `User-Agent` (without it the body did not parse as JSON). A `DIV` row (cash) carries `publicDate`, `exrightDate`, `recordDate`, `payoutDate`, `valuePerShare` (VND) and `exerciseRatio` (of the 10,000 VND par). An `ISS` row is a stock dividend, a bonus issue, an ESOP or a private placement, told apart by its title (`eventTitleEn`) only, with `exerciseRatio`. FPT: 50 events from 2016; VCB: 21.
+- [x] **CafeF**: `GET https://cafef.vn/du-lieu/Ajax/PageNew/LichSuKien.ashx?Symbol=FPT`, no auth. Per event the ex-date (`Time`) and lines of text to parse: "Cổ tức bằng Tiền, tỷ lệ 10%" (cash per share = rate × 10,000 VND), "Cổ tức bằng Cổ phiếu, tỷ lệ 20:3", "Thưởng bằng Cổ phiếu, tỷ lệ 10:1", "Phát hành cho CBCNV …". No publication, record or payment date. FPT and VCB from about 2010.
+- [x] **VNDirect** `v4/events?q=code:FPT~locale:VN` (already called): types `DIVIDEND` (cash), `STOCKDIV`, `KINDDIV` (bonus) and `schedDiv` (planned, no dates); `disclosureDate`, `effectiveDate` (the ex-date), `actualDate` (payment), `dividend` (VND per share), `ratio`. No record date. **History from 2022 only**: FPT's 2019 to 2021 dividends are missing.
+- [x] Cross-check, FPT interim 1/2026: ex-date 2026-11-27, 1,000 VND per share on all three.
+- [ ] Publication dates differ between providers: FPT interim 1/2025 was public on 2025-11-19 at Vietcap, 2025-11-14 at VNDirect. Which one a point-in-time check uses is settled in step 2.
+- [ ] Delisted symbols, rate limits: not tested (with 1.8).
 
 #### 1.3 Foreign trading
 
-- [ ] Daily foreign buy and sell per symbol: volume and value, matched and put-through apart.
-- [ ] Remaining foreign room (and the foreign ownership limit) per day, or only today's.
+**Vietcap IQ first, then VNDirect, then Simplize; daily totals only, matched and put-through not split** (user, 2026-12-14). Replayed live on 2026-12-14 for FPT and VCB. The check: FPT on 2026-12-11, at Vietcap a buy of 3,796,812 shares for 181,546 million VND (matched 157,631, put-through 23,916) and a sell of 1,518,807 for 72,616 million.
+
+- [x] **Vietcap IQ**: `GET https://iq.vietcap.com.vn/api/iq-insight-service/v1/company/FPT/price-history?fromDate=20190101&toDate=20261214&page=0&size=1000` (1,000 rows a page at most), headers as in 1.2; found under "Thống Kê", "Nước ngoài". Per day `foreign{Buy,Sell,Net}{Volume,Value}{Total,Matched,Deal}`, `foreignCurrentRoom`, `foreignTotalRoom`, `foreignOwnedPercentage`, `foreignRoomPercentage` (the limit), next to OHLCV. From 2019-01-02 at least (earlier not tried).
+- [x] **VNDirect**: `GET https://api-finfo.vndirect.com.vn/v4/foreigns?q=code:FPT~tradingDate:gte:2019-01-01&size=…`, no auth: `buyVol`, `sellVol`, `netVol`, `buyVal`, `sellVal`, `netVal` (totals, equal to Vietcap's), `currentRoom`, `totalRoom`. From 2018-08.
+- [x] **Simplize**: `GET https://api2.simplize.vn/api/historical/quote/prices/FPT?page=0&size=1000`, header `Referer: https://simplize.vn/`, no login: `bfq`, `sfq`, `fnbsq` (buy, sell, net volume), `bfv`, `sfv`, `fnbsv` (value), `cfr` (current room), next to OHLCV. Volumes equal Vietcap's; values differ by about 0.005% (buy 181,556 million), likely volume × price. FPT has 4,982 sessions. On 2019-01-02 FPT reads 0 where Vietcap has 903 million each way (a put-through left out?); VCB that day matches.
+- [x] Rejected: **CafeF** (`DataGDNN/GDNuocNgoai.ashx` by day, `DataHistory/GDKhoiNgoai.ashx` by symbol), matched trades only, no totals; the by-symbol one keeps one year, the by-day one misses symbols (VCB). **24HMoney** (`api-finance-t19.24hmoney.vn/v1/ios/stock/foreign-trading-history`), Simplize's figures but the last 25 sessions only. **SSI iBoard**, 404 or `data: null`.
+- [x] Foreign room per day from all three, so not a today-only snapshot. FPT's room was 1 share in 2019 (at its 49% limit) on all three: a real value, not an error.
+- [ ] Delisted symbols, rate limits: not tested (with 1.8).
 
 #### 1.4 Fund holdings and flows
 
@@ -147,6 +167,7 @@ VNDirect, surveyed first (`researcher`, the dates re-checked by a live call). So
 
 - [ ] State ownership (SCIC, ministries, state groups) and other large shareholders, per symbol.
 - [ ] Whether its history exists, or only today's snapshot.
+- Leads (seen during 1.3, not surveyed): VNDirect `v4/ownership_foreigns?q=code:FPT` (state, foreign, treasury and domestic shares per quarter, from 2021-06); CafeF `du-lieu/Ajax/PageNew/CoCauSoHuu.ashx?Symbol=FPT` (large shareholders today).
 
 #### 1.6 ICB sector codes
 
@@ -156,6 +177,7 @@ VNDirect, surveyed first (`researcher`, the dates re-checked by a live call). So
 
 - [ ] Audit opinion per annual and half-year statement (clean, qualified, adverse, disclaimer).
 - [ ] Warning, control and suspension status per symbol, with dates.
+- Lead (seen during 1.2, not surveyed): Vietcap IQ `iq-insight-service/v2/events?tickers=FPT&eventCodes=…` also serves `SUSP` (suspension), `MOVE` (exchange move), `RETU`, `AIS`, `NLIS` and insider deals (`DDINS`, `DDIND`); for 1.7 and 1.8.
 
 #### 1.8 Delisted symbols
 
