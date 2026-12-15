@@ -3,10 +3,11 @@ answers (Phase 2 step 4).
 
 Usage: uv run python -m scripts.vn_stock_jev_decision [input_json]
 Default: out/vn_stock_decision_input.json (what `vn_stock_decision_filter` wrote). Needs $DATABASE_URL and
-$OPENROUTER_API_KEY (the LLM decider's key: Jev is reached through the same account); $JEV_MODEL picks the model,
-`typesafe/jev-1.14` (`libs/decision/jev.py`) when unset or empty. Everything else is
-`scripts/vn_stock_llm_decision.py` with `JevDecider` (`libs/decision/jev.py`): one call per candidate, one upsert into
-`vn_stock_decisions`, counts only in the job summary and the log, any failure crashes the run and nothing is stored.
+$OPENROUTER_API_KEY (the LLM decider's key: Jev is reached through the same account). $DECISION_MODEL picks the
+decision model (any model of the Decisions API, e.g. liquid/d1.3-ultra); unset or empty, Jev (`typesafe/jev-1.14`,
+`libs/decision/jev.py`). Everything else is `scripts/vn_stock_llm_decision.py` with `JevDecider`: one call per
+candidate, one upsert into `vn_stock_decisions`, counts only in the job summary and the log, any failure crashes the
+run and nothing is stored.
 Exit 0 = stored (or no candidate), anything else = crash.
 """
 
@@ -32,7 +33,7 @@ def main(
     log: Logger = logger,
 ) -> int:
     if decider is None:  # an unset GitHub variable arrives as an empty string
-        decider = JevDecider(OpenRouter(), os.environ.get("JEV_MODEL") or MODEL)
+        decider = JevDecider(OpenRouter(), os.environ.get("DECISION_MODEL") or MODEL)
     return vn_stock_llm_decision.main(input_json, engine, decider, log)
 
 
