@@ -292,6 +292,9 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          # a variable of the production environment, like LLM_MODEL: any Decisions API model id as OpenRouter names
+          # it, e.g. liquid/d1.3-ultra, also the model_name of the rows; unset, Jev, pinned in libs/decision/jev.py
+          DECISION_MODEL: ${{ vars.DECISION_MODEL }}
       - if: always()
         uses: ./.github/actions/pipeline-state
         with:
