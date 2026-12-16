@@ -198,7 +198,7 @@ Sectors come instead from a CSV classified by hand by the user and Claude, in a 
 
 #### 1.7 Audit opinion and warning status (dropped)
 
-**Dropped** (user, 2026-12-16), with the two exclusions that needed it (qualified audit opinion, warning or control status). No provider has an audit-opinion field; HOSE's own API (`api.hsx.vn`, found in the site's JS) dates each warning and control decision, and the companies' explanations of a qualified opinion, from 2019 for the 406 symbols.
+**Dropped** (user, 2026-12-16), with the two exclusions that needed it (qualified audit opinion, warning or control status). No provider has an audit-opinion field; HOSE's own API (`api.hsx.vn`, found in the site's JS) dates each warning and control decision, and the companies' explanations of a qualified opinion, from 2019 for the 406 symbols: 80 were ever put under warning, 44 under control, 13 under restricted trading, and 49 explained a qualified opinion (scan of 2026-12-16).
 
 #### 1.8 Delisted symbols (dropped)
 
