@@ -13,18 +13,18 @@ Three separate lists, each answering its own question (user, 2026-12-13: the ban
 **1. Growth list**
 
 - a. Revenue and profit grow **more than 10% in each of the last 3 years**.
-- b. **Cash is a large share of total assets** (threshold: step 2).
-- c. **P/E or P/B is low against its own 5-year average**, P/E or P/B by sector (step 2).
+- b. **Cash is a large share of total assets** (threshold: step 2). **Securities firms get a criterion of their own** instead (user, 2026-12-16; step 2); banks are screened by the bank list only.
+- c. **P/E or P/B is low against its own 5-year average**: **P/B for securities firms and real estate, P/E for the rest** (user, 2026-12-16). Banks: P/B, on the bank list.
 - d. **Dividends paid in each of the last 3 years**, scored upward by kind (example from the user: stock 3 points, cash 5, both 10; the scale is settled in step 2).
 - e. **Foreign investors are net buyers**, continuously (definition: step 2).
 
 **2. Moat list**
 
 - a. A **large state shareholder**.
-- b. **Top 3 of its industry** by its main business.
+- b. ~~Top 3 of its industry~~: **dropped** (user, 2026-12-16), with step 1.6: the sector codes are too noisy to rank on (1.6).
 - c. **Cash dividends in each of the last 3 years**.
 - d. Revenue and profit grow **more than 5%**.
-- e. Its business **fits the government's direction** (policy priorities).
+- e. Its business **fits the government's direction** (policy priorities): **built last** (user, 2026-12-16), since it needs the state's policy documents crawled.
 
 **3. Bank list** (user, 2026-12-13)
 
@@ -44,7 +44,7 @@ Three separate lists, each answering its own question (user, 2026-12-13: the ban
 ## What the system has (2026-12-12)
 
 - **Have**: daily OHLCV of 406 HOSE symbols from 2019-01-02 (`vn_stock_prices`); the symbol list `data/hose_symbols.csv` (code, names, listing date; no sector); VNDirect's `api-finfo v4/events` (`libs/prices/vndirect.py`), called by `scripts/vn_stock_dividend_history.py` for ex-rights dates, which knows the event type (cash or stock dividend, bonus, rights) but stores no amount.
-- **Missing**: financial statements, shares outstanding, P/E and P/B, dividend amounts, foreign buy/sell and remaining room, fund holdings and ETF flows, shareholder structure (state ownership), ICB sector codes, audit opinions, warning/control status. No dependency fetches fundamentals (no `vnstock`).
+- **Missing**: financial statements, shares outstanding, P/E and P/B, dividend amounts, foreign buy/sell and remaining room, fund holdings and ETF flows, shareholder structure (state ownership), audit opinions, warning/control status. No dependency fetches fundamentals (no `vnstock`).
 - **Universe caveat**: the universe is the fixed CSV, so delisted symbols are absent by design (survivorship bias, worse at a multi-year horizon).
 
 | Criterion | Data it needs | Have? |
@@ -56,8 +56,8 @@ Three separate lists, each answering its own question (user, 2026-12-13: the ban
 | 1e foreign flow | Daily foreign buy/sell, remaining room | No |
 | Not decided (step 2) | Fund holdings, ETF flows and rebalancing | No |
 | 2a state owner | Shareholder structure | No |
-| 2b industry top 3 | ICB codes and revenue | No |
-| 2e policy fit | None: a list the user keeps | — |
+| ~~2b industry top 3~~ (dropped) | ICB codes and revenue | Dropped (1.6) |
+| 2e policy fit (built last) | The state's policy documents, crawled | No |
 
 ## Checklist
 
@@ -188,9 +188,13 @@ VNDirect, surveyed first (`researcher`, the dates re-checked by a live call). So
 - [x] **History** (not needed for a filter): none found. Vietcap's major-holder events (`v1/events?ticker=VNM&eventCode=DDINS,DDIND`, 196 for VNM from 2019-01-04) are trade registrations ("Subscribe to Sell 1,450,000 VNM shares"), not results, and VNM's 25 SCIC events are its subsidiary SCIC Investment's small trades (from 2020-03-09), not SCIC's own stake; a stake rebuilt from them would be a guess. Leads for a yearly history, not checked further: a research dataset on Mendeley Data (`https://data.mendeley.com/datasets/8584zp8rtr/1`, CC BY 4.0, from Vietstock: `firm_year.csv` with `state_pct`, `foreign_pct`, `institutional_pct` per firm and year, 627 firms on HOSE, HNX and UPCoM, 2014 to 2024), but its tickers are anonymised (`VN001`), so each would be matched to a symbol by its daily closes (`daily_prices.csv`, same ids) against `vn_stock_prices`, the definition of `state_pct` is not given, and the year-end value became known only with the annual report (about April); the government's divestment list for 2022 to 2025 (Decision 1479/QĐ-TTg, 141 companies and the state share to keep); SCIC's yearly divestment lists (news only). State stakes rarely move, but a back test that reads today's stake in 2019 sees a divestment or a listing (BSR) that had not happened yet.
 - [ ] Not checked: the Mendeley dataset's files (a `.rar`, not downloaded) and how many of its firms match a HOSE symbol; DNSE, MBS, VPS; SCIC's own portfolio list (`scic.vn` refused the connection, 2026-12-16); the yearly state share in annual and governance reports, a history source to parse; licences, rate limits, delisted symbols (with 1.8).
 
-#### 1.6 ICB sector codes
+#### 1.6 ICB sector codes (dropped)
 
-- [ ] ICB level 3 and 4 for every symbol, and its history if a company changed sector.
+**Dropped** (user, 2026-12-16), with criterion 2b, the only one that needed it. The survey (three `researcher` agents, then both sources replayed live for the 406 symbols) found today's codes only, the old 4-digit ICB, and two sources that disagree on a fifth of the symbols: VNDirect `api-finfo v4/industry_classification` (all 4 levels, one call) and Vietcap IQ `v1/company/{SYM}` (levels 2 and 4) differ on 70 symbols at level 2, 78 at level 3, 125 at level 4, each right on some (GHC, TYA at Vietcap). No source gives a sector's history, and none gives revenue by business segment (a conglomerate's main business).
+
+Sectors come instead from a CSV classified by hand by the user and Claude, in a phase of its own (user, 2026-12-16).
+
+- Kept for the bank list: Vietcap IQ `GET .../v1/company/{SYM}` (headers as in 1.2) carries `isBank`; 22 HOSE banks, the same 22 as VNDirect's banks subsector (8355) on 2026-12-16.
 
 #### 1.7 Audit opinion and warning status
 
@@ -208,21 +212,22 @@ Done when: every dataset has its row, or is dropped with its criterion.
 
 Each one is settled and written into "Decisions" before any number is computed.
 
-- [ ] **1a, 2d growth**: "each year" (every year-on-year change above the threshold) or a 3-year CAGR; profit = attributable to the parent, before or after one-off items; a guard against a low base (a bad year followed by a rebound).
-- [ ] **1b cash share**: the threshold; cash alone, or cash plus term deposits; or **net cash** (cash minus debt) instead; banks have their own list (no 1b); securities firms and insurers excluded (cash is their inventory) or measured otherwise.
-- [ ] **1c valuation**: P/E or P/B per sector (suggested: P/B for banks, securities, real estate; P/E for the rest); "low" = below the 5-year median, or below the median minus a margin.
+- [ ] **1a, 2d growth**: "each year" (every year-on-year change above the threshold) or a 3-year CAGR; profit = attributable to the parent, before or after one-off items; a guard against a low base (a bad year followed by a rebound). Profit **per share** too (user, 2026-12-16, proposed): EPS growth, so a stock dividend or a share issue that dilutes the holders never reads as growth; past EPS is adjusted for stock dividends, bonus issues and splits (1.2 events, `totalShares` in 1.4).
+- [ ] **1b cash share**: the threshold; cash alone, or cash plus term deposits; or **net cash** (cash minus debt) instead; banks have their own list (no 1b); insurers excluded or measured otherwise (proposed: excluded).
+- [ ] **1b for securities firms** (a criterion of their own, user, 2026-12-16; cash is their inventory, so the cash share says nothing): proposed, equity over total assets above a floor (low leverage) and margin loans under a share of equity (the legal cap is 200%); the fields depend on the securities layout of the statements (1.1, not surveyed).
+- [ ] **Which symbols are securities firms, insurers and real estate** (1c, 1b; ICB dropped in 1.6): a sector CSV in `data/`, classified by hand by the user and Claude in a phase of its own (user, 2026-12-16); its sectors and columns are settled there.
+- [ ] **1c valuation**: P/B for securities firms and real estate, P/E for the rest (user, 2026-12-16); banks P/B on the bank list; "low" = below the 5-year median, or below the median minus a margin.
 - [ ] **1d dividend score**: the scale (a stock dividend is dilution, not cash: suggested cash 5, stock 1, both 6), or score by the cash dividend yield; what counts as a missed year; which date puts a dividend in a year (the payment date, else the ex-date for a CafeF row, which has no payment date; a December ex-date can pay in January; PR #62 review).
 - [ ] **1e foreign flow**: "continuously" over which window (suggested: the 60-session net buy above 0 and at least 4 of the last 6 months net buying); a symbol at its foreign room limit passes (foreigners cannot buy it).
 - [ ] **Publication date of a statement** (from 1.1; proposed): the date of the provider that served the figure, never another's: Vietcap's `publicDate` (from 2018), VNDirect's `modifiedDate` (from 2019-12). With no such date (CafeF; VNDirect before 2019-12; every period before 2018, which the 3-year growth screen needs), the period end plus the legal deadline (quarter 30 days, half-year 60, year 90: the parent's, the later one), **stored as an estimate** (a flag next to `published_on`). Its limit (PR #61 review): a filing later than its deadline, or a figure restated after it, looks known too early; accepted for the backfill only, because late filings are rare and dropping the estimates would empty the growth screen before 2021. From the first sync on, no estimate: a figure with no provider date gets its fetch date, and each pull is stored with its fetch date, so an overwrite never backdates a revised value. The report marks a list result that rests on an estimated date.
-- [ ] **Bank list** (from 1.1; a list of its own, user, 2026-12-13): which banks (ICB banks, all on HOSE); the thresholds, proposed: total operating income and profit to the parent growing more than 10% a year over 3 years; NPL ratio (groups 3 to 5 over gross loans) under a ceiling (2%?); CASA share above a floor; equity over total assets above a floor; P/B under its own 5-year average; cash dividends in each of the last 3 years.
+- [ ] **Bank list** (from 1.1; a list of its own, user, 2026-12-13): which banks (Vietcap IQ `isBank`, 22 on HOSE; 1.6); the thresholds, proposed: total operating income and **adjusted EPS** growing more than 10% a year over 3 years (EPS rather than profit, user, 2026-12-16: banks raise capital by stock dividends and issues, so profit can grow while each share's part shrinks; past EPS adjusted as in 1a); NPL ratio (groups 3 to 5 over gross loans) under a ceiling (2%?); CASA share above a floor; equity over total assets above a floor; P/B under its own 5-year average, **never P/E** (provisions swing a bank's profit, so P/E is noise), with **ROE above a floor** (15%?), since a low P/B with a low ROE is a value trap, not a bargain (user, 2026-12-16); cash dividends in each of the last 3 years.
 - [x] **The skip rule and the audited annual report** (from the weekly sync; decided by the user, 2026-12-13, as proposed): a symbol that has a period is skipped, but its annual report is first stored unaudited (FPT 2025: in January) and overwritten by the audited one (March), at both Vietcap and VNDirect. Decided: a symbol's annual report counts as present only once it is audited; until then the weekly run fetches it again. Amended after the PR #61 review (second pass), since Vietcap and VNDirect carry no audit flag (Vietcap's rows: `createDate`, `updateDate`, `publicDate` only; VNDirect's: `createdDate`, `modifiedDate`):
   - **Annual**: audited when CafeF marks the year "Đã kiểm toán" (its annual rows carry it, FPT and VCB 2018 to 2025); CafeF is then asked for that flag only, the figures still come from Vietcap first. Whether CafeF shows something else before the audit is not seen yet (every year checked was audited): check it on the 2026 annual reports, January to March 2027. With CafeF failing, the year counts as present once fetched after the 90-day deadline.
   - **Half-year**: no provider flags the review (CafeF's quarters carry an empty status): present once fetched after 60 days (the parent company's deadline, used for every symbol; 45 days for a stand-alone company).
   - **Late audits, late reviews, restatements**: the first run of each month refetches every symbol's last 4 quarters and last 2 years from the provider that served them, and stores any changed value as a new pull. Each symbol keeps the date of its last successful refresh; a refresh that fails stays due and is retried on every weekly run until it succeeds (PR #61 review, third pass). The limit: a screen can use the earlier figure for up to a month after the revision, plus however long the providers stay down.
 - [ ] **Funds** (added by the user, 2026-12-13): what fund data says, and where it goes: a criterion of a list (funds adding to a symbol), a part of 1e (foreign flow net of the ETFs), or only a column of the report.
 - [ ] **2a state owner**: the threshold (50%? 20%?).
-- [ ] **2b industry top 3**: ranked by revenue within ICB level 3 or 4; how to treat conglomerates.
-- [ ] **2e policy fit**: the sector list, kept by the user in `data/policy_sectors.csv` and reviewed yearly.
+- [ ] **2e policy fit** (built last, user, 2026-12-16): the policy priorities crawled from the state's documents, then matched to the sectors of the sector CSV.
 - [ ] **Exclusions** (any one removes a symbol; proposed): qualified audit opinion; operating cash flow negative two years running; shares outstanding growing more than 10% a year; warning or control status; turnover under 5 billion VND a day.
 - [ ] **Buy condition** (when, not which; proposed): on a list, valuation under its 5-year average, **close above its MA200** (no falling knife); buy in 2 or 3 tranches; optionally the market above its MA200.
 - [ ] **Sell condition** (proposed, no technical stop): off the list two reporting periods running, an exclusion hits, or valuation above the 5-year average plus one standard deviation.
@@ -230,10 +235,9 @@ Each one is settled and written into "Decisions" before any number is computed.
 
 ### 3. Tables and sync jobs
 
-- [ ] Migrations (names `vn_stock_<thing>`; fixed value sets as `CHECK` constraints, CLAUDE.md): `vn_stock_financials` (per symbol, period, statement line; `published_on`, the provider, the fetch time), `vn_stock_bank_asset_quality` (per bank and quarter: NPL ratio and groups, CASA share; the provider, the fetch time, and the date it became known: Vietcap's `publicDate` of the `NOTE` row, else the fetch date, never the period date, since Simplize gives only that; each pull kept, as for the statements; PR #61 review), `vn_stock_dividends` (ex-date, payment date (none from CafeF), kind, cash per share, stock ratio; the provider, its publication date, the fetch time; PR #62 review), `vn_stock_foreign_flows` (date, symbol, buy and sell, room; the provider, the fetch time), `vn_stock_companies` (ICB codes, state ownership, as of a date).
+- [ ] Migrations (names `vn_stock_<thing>`; fixed value sets as `CHECK` constraints, CLAUDE.md): `vn_stock_financials` (per symbol, period, statement line; `published_on`, the provider, the fetch time), `vn_stock_bank_asset_quality` (per bank and quarter: NPL ratio and groups, CASA share; the provider, the fetch time, and the date it became known: Vietcap's `publicDate` of the `NOTE` row, else the fetch date, never the period date, since Simplize gives only that; each pull kept, as for the statements; PR #61 review), `vn_stock_dividends` (ex-date, payment date (none from CafeF), kind, cash per share, stock ratio; the provider, its publication date, the fetch time; PR #62 review), `vn_stock_foreign_flows` (date, symbol, buy and sell, room; the provider, the fetch time), `vn_stock_companies` (`isBank`, state ownership, as of a date).
 - [ ] Sync jobs: financials **weekly** (a cron workflow; the due quarter worked out per run, symbols that have every needed period and field skipped, Vietcap > VNDirect > CafeF, the first run of each month refetching the last 4 quarters and 2 years; "Decisions", "Data sources"); bank NPL and CASA weekly in the same run, Vietcap > Simplize; dividends Vietcap > CafeF > VNDirect (the existing events call last; PR #62 review); foreign flows daily, Vietcap > VNDirect > Simplize (each row keeps its provider; a row from a fallback stays due and is replaced once Vietcap serves that day, as the financials retry; when two providers' totals for a day differ by more than 0.1%, a zero against a non-zero included, the sync keeps the one higher in the order and lists the day in its log, never deciding which is right; PR #62 review); backfill from 2018 (Vietcap's history; earlier years of statements from VNDirect or CafeF if 3-year growth needs them; dividends from 2016 instead, Vietcap's first year, so a screen in 2019 already sees 3 earlier years; before 2022 from Vietcap or CafeF only, VNDirect has none; PR #62 review).
 - [ ] **Fund holdings sync** (user, 2026-12-15: the shares held and the price, weekly is enough; 1.4): a table `vn_stock_fund_holdings`, one row per fund, month reported and symbol: the fund's code (Fmarket `shortName`), the month (`reportTime`), the symbol, the shares held (`volume`), the price at the report (`assetValue` / `volume`, not Fmarket's `price`, which is today's); the provider and the fetch time. A weekly job (with the financials' cron) lists the equity and balanced funds (`products/filter`), fetches each one's `products/{id}` and stores its top 10 when its month is not stored yet; a fund whose month has not moved is skipped. Fmarket only, no fallback: a failed fund stays due and is retried the next week. No backfill (Fmarket keeps no past month), so the first change is seen in the second month stored. A month the fund failed on every run until the next month was posted (about 4 weeks running) is lost: the gap shows as a missing month among the stored ones, and a change is computed only between two consecutive months, never across a gap. A fund that fails 2 weekly runs running is listed in the job's log (PR #63 review).
-- [ ] `data/policy_sectors.csv` (step 2's list).
 
 ### 4. Screening logic
 
