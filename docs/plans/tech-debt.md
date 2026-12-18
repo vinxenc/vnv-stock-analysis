@@ -2,6 +2,10 @@
 
 Open items set aside to check and build later (user, 2026-12-01). Each one keeps its full text in its plan; this file only lists them. Tick an item here and in its plan when it is closed.
 
+## Universe
+
+- [ ] **HNX symbols merged into HOSE after 2026-12-20** (user, 2026-12-18) ([phase-8-long-term-selection.md](phase-8-long-term-selection.md), "What the system has"): update `data/hose_symbols.csv` (406 symbols, as of 2026-10-23) to the merged list. Every job reads it (dividend history, price retrieval, analyze), and `tests/migrations/test_migrations.py` checks the seeded prices against it: the new symbols have no seeded history, so that test, the price backfill and the Phase 8 sector CSV follow the update.
+
 ## Phase 2
 
 - [x] **Step 8, the "Done when" checks** (closed by the user, 2026-12-03: run 47088681312 ran all eight deciders and the notify job green, the message arrived; the failure paths were not forced) ([phase-2-llm-decision.md](phase-2-llm-decision.md), "8. Workflow wiring"): the job `vn_stock_decision_notify` (#48) was to be checked with real `workflow_dispatch` runs: one row per candidate for each decider and the message arrives; a wrong OpenRouter key fails only the LLM and Jev jobs and the message still arrives with their columns empty; "Re-run failed jobs" then fills their rows and resends; a failed `vn_stock_analyze` sends nothing; a day with no score ≥ 40 stores and sends nothing. The open item "No retry workflow" is closed by the same checks. Seen so far: run 46649315223 (2026-12-01, on b3e552c, before #48) ran all eight deciders green.
