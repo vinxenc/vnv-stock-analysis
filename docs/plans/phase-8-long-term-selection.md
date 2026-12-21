@@ -1,6 +1,6 @@
 # Phase 8 — Long-term selection: a growth list, a moat list and a bank list
 
-Status: **planned** (user, 2026-12-12). Nothing is built. Step 1 (data survey) and step 2 (open decisions) come first: every later step depends on them. Work through the checklist in order: one step = one PR.
+Status: **in progress** (planned by the user, 2026-12-12). Step 1 (data survey) is done, a few leftovers aside; step 2 settled the decisions known so far, and each one still open is settled with the user at the start of the step that uses it (user, 2026-12-21). Nothing is built yet. Work through the checklist in order: one step = one PR, and each step is discussed with the user before it starts (user, 2026-12-21).
 
 ## Why
 
@@ -47,7 +47,7 @@ Three separate lists, each answering its own question (user, 2026-12-13: the ban
 - **Have**: daily OHLCV of 406 HOSE symbols from 2019-01-02 (`vn_stock_prices`); the symbol list `data/hose_symbols.csv` (code, names, listing date; no sector); VNDirect's `api-finfo v4/events` (`libs/prices/vndirect.py`), called by `scripts/vn_stock_dividend_history.py` for ex-rights dates, which knows the event type (cash or stock dividend, bonus, rights) but stores no amount.
 - **Missing**: financial statements, shares outstanding, P/E and P/B, dividend amounts, foreign buy/sell and remaining room, fund holdings and ETF flows, shareholder structure (state ownership). No dependency fetches fundamentals (no `vnstock`).
 - **Universe caveat**: the universe is the fixed CSV, so delisted symbols are absent by design (survivorship bias, worse at a multi-year horizon).
-- **HNX moves to HOSE** (user, 2026-12-18): after 2026-12-20 the HNX symbols are merged into HOSE, so `data/hose_symbols.csv` (406 symbols, as of 2026-10-23) must be updated then, and the sector CSV built from the new list (tech-debt).
+- **HNX moves to HOSE** (user, 2026-12-18): the 299 HNX-listed symbols move to HOSE, first HOSE session 2026-12-28 (press citing VNX, checked 2026-12-21; the user said 2026-12-20 at first), so `data/hose_symbols.csv` (406 symbols, as of 2026-10-23) must be updated after 2026-12-28 (user, 2026-12-21; 6 HOSE listings since 2026-10-23 wait for the same update), and the sector CSV built from the new list (tech-debt).
 
 | Criterion | Data it needs | Have? |
 |---|---|---|
@@ -210,7 +210,13 @@ Done when: every dataset has its row, or is dropped with its criterion.
 
 ### 2. Open decisions (user)
 
-Each one is settled and written into "Decisions" before any number is computed.
+Each one is settled with the user at the start of the step that uses it, not all up front (user, 2026-12-21), and written into "Decisions" before that step computes any number:
+
+- **Step 3** (tables and sync jobs): the calendar's sync schedules.
+- **Step 4** (screening logic): 1a to 1e, 1b for securities firms, the bank list, 2a, 2e, the exclusions, the buy and the sell conditions.
+- **Step 5** (report): the calendar's list refreshes (April, August) and the daily part (foreign flow, buy condition).
+
+Done when: the decisions known by 2026-12-21 are settled (the ticked boxes); the open ones move with their step.
 
 - [ ] **1a, 2d growth**: "each year" (every year-on-year change above the threshold) or a 3-year CAGR; profit = attributable to the parent, before or after one-off items; a guard against a low base (a bad year followed by a rebound). Profit **per share** too (user, 2026-12-16, proposed): EPS growth, so a stock dividend or a share issue that dilutes the holders never reads as growth; past EPS is adjusted for stock dividends, bonus issues and splits (1.2 events, `totalShares` in 1.4).
 - [ ] **1b cash share**: the threshold; cash alone, or cash plus term deposits; or **net cash** (cash minus debt) instead; banks have their own list (no 1b); insurers excluded or measured otherwise (proposed: excluded).

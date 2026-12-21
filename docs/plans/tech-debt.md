@@ -4,7 +4,7 @@ Open items set aside to check and build later (user, 2026-12-01). Each one keeps
 
 ## Universe
 
-- [ ] **HNX symbols merged into HOSE after 2026-12-20** (user, 2026-12-18) ([phase-8-long-term-selection.md](phase-8-long-term-selection.md), "What the system has"): update `data/hose_symbols.csv` (406 symbols, as of 2026-10-23) to the merged list. Every job reads it (dividend history, price retrieval, analyze), and `tests/migrations/test_migrations.py` checks the seeded prices against it: the new symbols have no seeded history, so that test, the price backfill and the Phase 8 sector CSV follow the update.
+- [ ] **HNX symbols merged into HOSE, first HOSE session 2026-12-28** (user, 2026-12-18; date from the press, 2026-12-21) ([phase-8-long-term-selection.md](phase-8-long-term-selection.md), "What the system has"): update `data/hose_symbols.csv` (406 symbols, as of 2026-10-23) to the merged list. Every job reads it (dividend history, price retrieval, analyze), and `tests/migrations/test_migrations.py` checks the seeded prices against it: the new symbols have no seeded history, so that test, the price backfill and the Phase 8 sector CSV follow the update. Wait until after 2026-12-28 (user, 2026-12-21). Only 219 to 242 of the 299 HNX symbols have a bar per session (2026-12-11..18), so the merged list sits near `MIN_COVERAGE` (0.9) and the coverage gate needs a decision first.
 
 ## Phase 2
 
