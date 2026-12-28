@@ -10,7 +10,7 @@
   question, so a block never moves from one run to the next; a block counts once the t+20 of its last session is
   stored, so a short last block never weighs as much as a full one. The t-statistic is over the blocks: per block,
   the hit rate of the selection minus the mean base rate of its rows' sessions.
-- **Regime**: up when the equal-weight index (the mean one-day change of every stored symbol within MAX_MOVE,
+- **Regime**: up when the equal-weight index (the mean one-day change of every stored symbol within its band,
   compounded) is above its REGIME_SESSIONS-session average on t, from bars up to t only; None before that.
 - **Forecasts** (Phase 4's go rule, on `hit10_20`): per session, the rank IC (Spearman) of a forecast decider's
   probability with `return_20` over its rows there; per period, the mean of its sessions' ICs, and their mean (both

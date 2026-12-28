@@ -18,7 +18,7 @@ counts every symbol decided on t: the screen kept it, even if bars re-stored sin
 just under MIN_TURNOVER. Only the symbols with an outcome (the rules below) are ranked.
 
 The rank of a symbol depends on the others of its session, so a bar stored late (a backfill) can change labels already
-filled, and a bar re-stored with a move beyond MAX_MOVE can break a window already filled. `_FILL` therefore recomputes
+filled, and a bar re-stored with a move beyond the band can break a window already filled. `_FILL` therefore recomputes
 every due decision of the last REFRESH_SESSIONS stored sessions on each run and writes the ones that changed, emptying
 an outcome whose window no longer qualifies; an older decision is final, filled or not.
 
@@ -37,14 +37,12 @@ from sqlalchemy import Connection, text
 
 from libs.constants import MIN_TURNOVER, TURNOVER_SESSIONS
 from libs.db.models import Price
+from libs.decision import band
 
 HORIZON = 20
 TOP_SHARE = Decimal("0.2")  # top20_20: the top 20% of the session's universe ...
 BIG_MOVE = Decimal("0.20")  # ... or at least +20%
 TARGET_FORECAST = Decimal("0.10")  # hit10_20
-# One-day moves, so the same at any horizon: beyond HOSE's ±7% band (with a margin to keep a ceiling close) a change is
-# an ex-rights date on adjusted prices, where t and t+HORIZON are adjusted as of different days.
-MAX_MOVE = 0.075
 REFRESH_SESSIONS = 2 * HORIZON  # a decision is due HORIZON sessions after t, then refreshed for HORIZON more
 
 # the oldest and the newest of the last REFRESH_SESSIONS stored sessions
@@ -54,7 +52,8 @@ _RANGE = text(
 )
 
 # A symbol has an outcome only when it has a bar on t and on each of the HORIZON sessions after it, none of them moving
-# beyond MAX_MOVE from the bar before: counting those bars in (t, t+HORIZON] checks both at once. The working days of
+# beyond the band (`libs/decision/band.py`: an ex-rights date on adjusted prices, where t and t+HORIZON are adjusted as
+# of different days) from the bar before: counting those bars in (t, t+HORIZON] checks both at once. The working days of
 # the holiday calendar in (t, t+HORIZON] must number HORIZON too: a session the sync missed for every symbol is absent
 # from the stored dates, which would stretch the window by one. The returns and the rank are computed in numeric, so a
 # return exactly on a bound is a hit and the Python form gives the same answer.
@@ -82,7 +81,7 @@ complete AS (
     ) = :horizon
 ),
 bars AS (
-    SELECT symbol, date, open, close, volume,
+    SELECT symbol, date, open, close, volume, {band.MAX_MOVE_SQL} AS max_move,
         close / lag(close) OVER (PARTITION BY symbol ORDER BY date) - 1 AS change,
         avg(close * volume) OVER (
             PARTITION BY symbol ORDER BY date ROWS BETWEEN {TURNOVER_SESSIONS - 1} PRECEDING AND CURRENT ROW
@@ -99,7 +98,7 @@ whole AS (
     SELECT universe.t, universe.symbol
     FROM universe
     JOIN bars ON bars.symbol = universe.symbol AND bars.date > universe.t AND bars.date <= universe.t_end
-    WHERE abs(bars.change) <= :max_move
+    WHERE abs(bars.change) <= bars.max_move
     GROUP BY universe.t, universe.symbol
     HAVING count(*) = :horizon
 ),
@@ -204,7 +203,7 @@ def _params(first: dt.date | None, last: dt.date | None, is_working_day: Callabl
     days = [first + dt.timedelta(days=i) for i in range((last - first).days + 1)] if first and last else []
     return {
         "horizon": HORIZON,
-        "max_move": MAX_MOVE,
+        **band.sql_params(),
         "min_turnover": MIN_TURNOVER,
         "top_share": TOP_SHARE,
         "big_move": BIG_MOVE,
@@ -238,13 +237,16 @@ def outcome(
     """The outcome of one symbol decided on `sessions[index]`, or None where `_FILL` leaves it out.
 
     `sessions` is every distinct date of `vn_stock_prices` (all symbols), ascending; `bars` the symbol's rows by date.
-    Same rules as `_FILL`: a bar on t and on each of the HORIZON sessions after it, no one-day change beyond MAX_MOVE
-    (in float, as the SQL), HORIZON working days in (t, t+HORIZON]; the returns in numeric.
+    Same rules as `_FILL`: a bar on t and on each of the HORIZON sessions after it, no one-day change beyond the
+    band (`band.max_move`, in float, as the SQL), HORIZON working days in (t, t+HORIZON]; the returns in numeric.
     """
     window = sessions[index : index + HORIZON + 1]
     if len(window) <= HORIZON or any(day not in bars for day in window):
         return None
-    if any(abs(bars[after].close / bars[before].close - 1) > MAX_MOVE for before, after in pairwise(window)):
+    if any(
+        abs(bars[after].close / bars[before].close - 1) > band.max_move(bars[after].symbol, after)
+        for before, after in pairwise(window)
+    ):
         return None
     start, end = window[0], window[-1]
     if sum(is_working_day(start + dt.timedelta(days=n)) for n in range(1, (end - start).days + 1)) != HORIZON:
