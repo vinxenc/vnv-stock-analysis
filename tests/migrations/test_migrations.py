@@ -55,3 +55,13 @@ def test_seed_hnx_holds_valid_bars_of_the_added_symbols_only() -> None:
     assert (min(dates), max(dates)) == ("2024-01-02", "2026-12-28")
     assert len({(price.symbol, price.date) for price in prices}) == len(prices)
     assert {price.symbol for price in prices} == listed - seeded
+
+
+def test_seed_missed_hnx_sessions_holds_the_three_sessions_of_every_added_symbol() -> None:
+    with gzip.open("data/seeds/prices_hnx_2026_12_31.json.gz", "rt", encoding="utf-8") as file:
+        prices = [Price.model_validate(row) for row in json.load(file)]
+    with gzip.open("data/seeds/prices_hnx_2024_2026.json.gz", "rt", encoding="utf-8") as file:
+        added = {row["symbol"] for row in json.load(file)}
+    keys = {(price.symbol, price.date.isoformat()) for price in prices}
+    assert len(keys) == len(prices)
+    assert keys == {(symbol, day) for symbol in added for day in ("2026-12-29", "2026-12-30", "2026-12-31")}
