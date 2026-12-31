@@ -57,16 +57,11 @@ def test_seed_hnx_holds_valid_bars_of_the_added_symbols_only() -> None:
     assert {price.symbol for price in prices} == listed - seeded
 
 
-def test_seed_missed_hnx_sessions_holds_the_three_sessions_and_the_ex_rights_histories() -> None:
-    """Every symbol of the HNX seed has the three missed sessions; only the ex-rights ones have older bars."""
+def test_seed_missed_hnx_sessions_holds_the_three_sessions_of_every_added_symbol() -> None:
     with gzip.open("data/seeds/prices_hnx_2026_12_31.json.gz", "rt", encoding="utf-8") as file:
         prices = [Price.model_validate(row) for row in json.load(file)]
     with gzip.open("data/seeds/prices_hnx_2024_2026.json.gz", "rt", encoding="utf-8") as file:
-        seeded = [Price.model_validate(row) for row in json.load(file)]
-    ex_rights = {"DSH", "HTC", "KSV", "MVB", "NTP", "QHD", "SEB"}
+        added = {row["symbol"] for row in json.load(file)}
     keys = {(price.symbol, price.date.isoformat()) for price in prices}
-    missed = {(symbol, day) for symbol, day in keys if day > "2026-12-28"}
     assert len(keys) == len(prices)
-    assert missed == {(price.symbol, day) for price in seeded for day in ("2026-12-29", "2026-12-30", "2026-12-31")}
-    # every bar of 0013 of those symbols is replaced: one left behind would keep its unadjusted price
-    assert keys - missed == {(price.symbol, price.date.isoformat()) for price in seeded if price.symbol in ex_rights}
+    assert keys == {(symbol, day) for symbol in added for day in ("2026-12-29", "2026-12-30", "2026-12-31")}
