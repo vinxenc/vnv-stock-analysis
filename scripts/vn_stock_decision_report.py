@@ -16,8 +16,9 @@ from pathlib import Path
 from sqlalchemy import Engine, text
 
 from libs.db import connect
+from libs.decision import band
 from libs.decision.measure import Answer, Setup, asks_top20_20, regimes, report
-from libs.decision.outcome import MAX_MOVE, universe_labels
+from libs.decision.outcome import universe_labels
 from libs.logger import Logger, LogxideLogger
 from scripts.vn_holiday import off_reason
 
@@ -34,19 +35,20 @@ SELECT date, symbol, model_name, decider, decision, probability, (input->>'promp
     (input->'quantiles_20'->>'0.5')::float8 / (input->>'close')::float8 - 1 AS median
 FROM vn_stock_decisions WHERE date >= :start
 """)
-# The equal-weight index's daily change: the mean one-day change of every stored symbol, within MAX_MOVE (beyond it
+# The equal-weight index's daily change: the mean one-day change of every stored symbol, within the band (beyond it
 # is an ex-rights date on adjusted prices), and only from the session just before: a symbol that misses one has a
 # move of several sessions, which is no one-day change (PR #51 review).
-_CHANGES = text("""
+_CHANGES = text(f"""
 WITH sessions AS (
     SELECT date, row_number() OVER (ORDER BY date) AS n FROM (SELECT DISTINCT date FROM vn_stock_prices) AS dates
 ),
 changes AS (
     SELECT date, n, lag(n) OVER (PARTITION BY symbol ORDER BY date) AS before,
-        close / lag(close) OVER (PARTITION BY symbol ORDER BY date) - 1 AS change
+        close / lag(close) OVER (PARTITION BY symbol ORDER BY date) - 1 AS change,
+        {band.MAX_MOVE_SQL} AS max_move
     FROM vn_stock_prices JOIN sessions USING (date)
 )
-SELECT date, coalesce(avg(change) FILTER (WHERE before = n - 1 AND abs(change) <= :max_move), 0) AS change
+SELECT date, coalesce(avg(change) FILTER (WHERE before = n - 1 AND abs(change) <= max_move), 0) AS change
 FROM changes GROUP BY date ORDER BY date
 """)
 
@@ -56,7 +58,7 @@ def main(out: Path = OUT, engine: Engine | None = None, log: Logger = logger, st
     with (engine or connect()).connect() as connection:
         universe = universe_labels(connection, lambda day: off_reason(day) is None)
         rows = connection.execute(_ANSWERS, {"start": start}).all()
-        changes = [(day, float(change)) for day, change in connection.execute(_CHANGES, {"max_move": MAX_MOVE})]
+        changes = [(day, float(change)) for day, change in connection.execute(_CHANGES, band.sql_params())]
     asked = [row for row in rows if asks_top20_20(row.decider, row.model_name, row.prompt_version)]
     answers = [
         Answer(

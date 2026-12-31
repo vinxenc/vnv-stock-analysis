@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import Engine, text
 
-from libs.decision.outcome import HORIZON, MAX_MOVE
+from libs.decision import band
+from libs.decision.outcome import HORIZON
 from scripts.vn_stock_decision_report import _CHANGES, main
 from tests.libs.decision.test_outcome import FIRST, bars
 
@@ -73,5 +74,5 @@ def test_the_index_takes_a_change_only_from_the_session_just_before(engine: Engi
     bars(engine, "AAA", {S[0]: 10.0, S[1]: 10.1, S[2]: 10.2})  # +1%, then +0.99%
     bars(engine, "GAP", {S[0]: 10.0, S[2]: 10.5})  # +5% over two sessions (it misses S[1]): not a one-day change
     with engine.connect() as connection:
-        changes = dict(connection.execute(_CHANGES, {"max_move": MAX_MOVE}).all())
+        changes = dict(connection.execute(_CHANGES, band.sql_params()).all())
     assert changes == {S[0]: 0, S[1]: pytest.approx(0.01), S[2]: pytest.approx(10.2 / 10.1 - 1)}

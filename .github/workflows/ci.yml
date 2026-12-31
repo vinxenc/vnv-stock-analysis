@@ -86,5 +86,8 @@ jobs:
           dev: true
       - name: Export every locked dependency group
         run: uv export --locked --all-groups --no-emit-project --no-hashes --quiet -o requirements-audit.txt
+      # CVE-2026-92786 (lightgbm <= 4.7.0, no fixed version yet): an out-of-bounds write when SHAP values are computed
+      # with a crafted model file. This repo trains its models in the run, loads no model file and computes no SHAP
+      # values. Remove the exception once a fixed lightgbm is out (docs/plans/tech-debt.md, "Dependencies").
       - name: pip-audit
-        run: uv run pip-audit -r requirements-audit.txt --no-deps --disable-pip
+        run: uv run pip-audit -r requirements-audit.txt --no-deps --disable-pip --ignore-vuln CVE-2026-92786

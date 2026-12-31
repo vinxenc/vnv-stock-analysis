@@ -44,10 +44,10 @@ Three separate lists, each answering its own question (user, 2026-12-13: the ban
 
 ## What the system has (2026-12-12)
 
-- **Have**: daily OHLCV of 406 HOSE symbols from 2019-01-02 (`vn_stock_prices`); the symbol list `data/hose_symbols.csv` (code, names, listing date; no sector); VNDirect's `api-finfo v4/events` (`libs/prices/vndirect.py`), called by `scripts/vn_stock_dividend_history.py` for ex-rights dates, which knows the event type (cash or stock dividend, bonus, rights) but stores no amount.
+- **Have**: daily OHLCV of 406 HOSE symbols from 2019-01-02 and of the 305 added on 2026-12-28 from 2024-01-02 (`vn_stock_prices`); the symbol list `data/hose_symbols.csv` (code, names, listing date; no sector); VNDirect's `api-finfo v4/events` (`libs/prices/vndirect.py`), called by `scripts/vn_stock_dividend_history.py` for ex-rights dates, which knows the event type (cash or stock dividend, bonus, rights) but stores no amount.
 - **Missing**: financial statements, shares outstanding, P/E and P/B, dividend amounts, foreign buy/sell and remaining room, fund holdings and ETF flows, shareholder structure (state ownership). No dependency fetches fundamentals (no `vnstock`).
 - **Universe caveat**: the universe is the fixed CSV, so delisted symbols are absent by design (survivorship bias, worse at a multi-year horizon).
-- **HNX moves to HOSE** (user, 2026-12-18): the 299 HNX-listed symbols move to HOSE, first HOSE session 2026-12-28 (press citing VNX, checked 2026-12-21; the user said 2026-12-20 at first), so `data/hose_symbols.csv` (406 symbols, as of 2026-10-23) must be updated after 2026-12-28 (user, 2026-12-21; 6 HOSE listings since 2026-10-23 wait for the same update), and the sector CSV built from the new list (tech-debt).
+- **HNX moves to HOSE** (user, 2026-12-18): the 299 HNX-listed symbols move to HOSE, first HOSE session 2026-12-28 (press citing VNX, checked 2026-12-21; the user said 2026-12-20 at first), done 2026-12-28: `data/hose_symbols.csv` has 711 symbols (with 6 HOSE listings since 2026-10-23). The sector CSV is built from the new list.
 
 | Criterion | Data it needs | Have? |
 |---|---|---|

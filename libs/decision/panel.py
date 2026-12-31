@@ -23,13 +23,13 @@ from sqlmodel import Session, select
 
 from libs.analysis import scoring
 from libs.analysis.features import Candles, Detection, mean
-from libs.analysis.gates import CEILING, CEILING_TOLERANCE
+from libs.analysis.gates import CEILING_TOLERANCE
 from libs.analysis.models import IndicatorResult
 from libs.analysis.report import symbol_result
 from libs.constants import HISTORY_SESSIONS, MIN_COVERAGE, MIN_TURNOVER, TURNOVER_SESSIONS
 from libs.db.models import Price, Ranking
-from libs.decision import candidates
-from libs.decision.outcome import MAX_MOVE, outcome, rank
+from libs.decision import band, candidates
+from libs.decision.outcome import outcome, rank
 from libs.indicators import Indicators
 
 # Option B: #5 needs 200 rows (#17, 250 rows, was dropped from the table on 2026-12-03); #19 is #1's raw value again.
@@ -58,8 +58,6 @@ EXTRA = (
 SETUP = (*candidates.SETUP, "entry_setup")  # Phase 6 step 2, apart from EXTRA: `research/` pins the 14
 EXTRA_SESSIONS, DRAWDOWN_SESSIONS = 20, 60
 SCORE_MARGIN = 10  # `score_history`: stored sessions read beyond the 20, to make up for the ones `screen` refuses
-UP_LIMIT = (1 + CEILING) * (1 - CEILING_TOLERANCE) - 1  # a ceiling close, as `gates.flags` tells one
-DOWN_LIMIT = (1 - CEILING) * (1 + CEILING_TOLERANCE) - 1
 LABELS = ("fwd_return_20", "excess_return_20", "beat_median", "top20_20")  # `outcome.rank`: return_20 and hit
 UP_DAY_SINCE = "up_day"  # #12 stores this key since #33 (2026-11-16); older rows hold the gated value instead
 REL_TOL, ABS_TOL = 1e-6, 1e-9  # the windows are the same, so only float noise is allowed
@@ -116,8 +114,9 @@ def _input(raw: scoring.Raw, name: str) -> float | None:
 
 
 def extra_inputs(bars: list[Price]) -> dict[str, float | None]:
-    """Step 4's 14 inputs on the window up to t (`bars[-1]` is t). A day whose one-day change is beyond MAX_MOVE is an
-    ex-rights date on adjusted prices: skipped in the 20-session counts, and the one-day inputs of such a t are None."""
+    """Step 4's 14 inputs on the window up to t (`bars[-1]` is t). A day whose one-day change is beyond the band
+    (`band.max_move`) is an ex-rights date on adjusted prices: skipped in the 20-session counts, and the one-day inputs
+    of such a t are None."""
     out: dict[str, float | None] = dict.fromkeys(EXTRA)
     last = bars[-1]
     out["log_turnover"] = math.log(mean([bar.close * bar.volume for bar in bars[-TURNOVER_SESSIONS:]]))
@@ -130,21 +129,26 @@ def extra_inputs(bars: list[Price]) -> dict[str, float | None]:
         return out
     previous = bars[-2]
     changes = [bar.close / before.close - 1 for before, bar in zip(bars, bars[1:], strict=False)]
-    if abs(changes[-1]) <= MAX_MOVE:
+    if abs(changes[-1]) <= band.max_move(last.symbol, last.date):
         out["return_1"] = changes[-1]
         out["gap"] = last.open / previous.close - 1
-        out["dist_to_ceiling"] = previous.close * (1 + CEILING) / last.close - 1
+        out["dist_to_ceiling"] = previous.close * (1 + band.ceiling(last.symbol, last.date)) / last.close - 1
     if previous.volume > 0:
         out["volume_change_1"] = math.log(last.volume / previous.volume)
     if len(bars) > 5:
         out["return_5"] = last.close / bars[-6].close - 1
     if len(changes) >= EXTRA_SESSIONS:
         recent = changes[-EXTRA_SESSIONS:]
-        kept = [change for change in recent if abs(change) <= MAX_MOVE]
-        out["limit_up_days"] = sum(change >= UP_LIMIT for change in kept)
-        out["limit_down_days"] = sum(change <= DOWN_LIMIT for change in kept)
-        out["max_return_20"] = max(kept, default=None)
         days = bars[-EXTRA_SESSIONS:]
+        kept = [  # with the band of its day
+            (change, band.ceiling(bar.symbol, bar.date))
+            for change, bar in zip(recent, days, strict=True)
+            if abs(change) <= band.max_move(bar.symbol, bar.date)
+        ]
+        # a ceiling (floor) close, as `gates.flags` tells one
+        out["limit_up_days"] = sum(change >= (1 + limit) * (1 - CEILING_TOLERANCE) - 1 for change, limit in kept)
+        out["limit_down_days"] = sum(change <= (1 - limit) * (1 + CEILING_TOLERANCE) - 1 for change, limit in kept)
+        out["max_return_20"] = max((change for change, _ in kept), default=None)
         pairs = zip(recent, days, strict=True)
         ratios = [abs(change) / (bar.close * bar.volume) for change, bar in pairs if bar.volume]
         illiquidity = mean(ratios) if ratios else 0.0

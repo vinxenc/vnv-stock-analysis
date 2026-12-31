@@ -42,3 +42,16 @@ def test_seed_2026_11_09_holds_valid_bars_of_that_day_only() -> None:
     assert {price.date.isoformat() for price in prices} == {"2026-11-09"}
     assert len({price.symbol for price in prices}) == len(prices)  # one bar per symbol
     assert {price.symbol for price in prices} <= listed
+
+
+def test_seed_hnx_holds_valid_bars_of_the_added_symbols_only() -> None:
+    """The symbols added on 2026-12-28 (HNX merged into HOSE) and those of the first seed make up the whole list."""
+    with gzip.open("data/seeds/prices_hnx_2024_2026.json.gz", "rt", encoding="utf-8") as file:
+        prices = [Price.model_validate(row) for row in json.load(file)]
+    with gzip.open("data/seeds/prices_2025_2026.json.gz", "rt", encoding="utf-8") as file:
+        seeded = {row["symbol"] for row in json.load(file)}
+    listed = {row["code"] for row in csv.DictReader(Path("data/hose_symbols.csv").open(encoding="utf-8"))}
+    dates = [price.date.isoformat() for price in prices]
+    assert (min(dates), max(dates)) == ("2024-01-02", "2026-12-28")
+    assert len({(price.symbol, price.date) for price in prices}) == len(prices)
+    assert {price.symbol for price in prices} == listed - seeded

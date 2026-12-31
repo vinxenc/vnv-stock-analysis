@@ -23,12 +23,12 @@ from pathlib import Path
 from statistics import fmean, median, quantiles
 
 from libs.db import connect
-from libs.decision import panel
+from libs.decision import band, panel
 from libs.decision.candidates import MIN_SCORE
 from libs.decision.exit_rule import Sale, paired, sale
 from libs.decision.exit_signals import NAMES, Events, exit_signals, signal_sale
 from libs.decision.measure import regimes
-from libs.decision.outcome import HORIZON, MAX_MOVE
+from libs.decision.outcome import HORIZON
 from libs.indicators import TalibIndicators
 from libs.logger import LogxideLogger
 from scripts.vn_stock_decision_report import _CHANGES
@@ -186,7 +186,7 @@ def main(look: str = "", config: str = "step2", panel_csv: Path = Path("out/feat
     engine = connect()
     prices = panel.load_prices(engine)
     with engine.connect() as connection:
-        changes = [(day, float(change)) for day, change in connection.execute(_CHANGES, {"max_move": MAX_MOVE})]
+        changes = [(day, float(change)) for day, change in connection.execute(_CHANGES, band.sql_params())]
     compounded = accumulate((1 + change for _, change in changes), lambda level, step: level * step)  # as `regimes`
     levels = dict(zip((day for day, _ in changes), compounded, strict=True))
     found = calls(panel_csv, prices, levels)

@@ -247,7 +247,7 @@ def test_a_session_missing_for_every_symbol_waits_until_it_is_stored(engine: Eng
     bars(engine, "MARKET", calendar, volume=1)
     closes = walk(20.0, 21.0, extra=1)
     del closes[S[2]]
-    bars(engine, "HPG", closes | {S[END + 1]: 21.2})  # within MAX_MOVE: only the calendar check stops it
+    bars(engine, "HPG", closes | {S[END + 1]: 21.2})  # within the band: only the calendar check stops it
     decide(engine, "HPG")
     assert fill(engine) == (0, 0, 0, 1)
     bars(engine, "MARKET", {S[2]: 20.0}, volume=1)  # stored later (a backfill)

@@ -4,7 +4,13 @@ Open items set aside to check and build later (user, 2026-12-01). Each one keeps
 
 ## Universe
 
-- [ ] **HNX symbols merged into HOSE, first HOSE session 2026-12-28** (user, 2026-12-18; date from the press, 2026-12-21) ([phase-8-long-term-selection.md](phase-8-long-term-selection.md), "What the system has"): update `data/hose_symbols.csv` (406 symbols, as of 2026-10-23) to the merged list. Every job reads it (dividend history, price retrieval, analyze), and `tests/migrations/test_migrations.py` checks the seeded prices against it: the new symbols have no seeded history, so that test, the price backfill and the Phase 8 sector CSV follow the update. Wait until after 2026-12-28 (user, 2026-12-21). Only 219 to 242 of the 299 HNX symbols have a bar per session (2026-12-11..18), so the merged list sits near `MIN_COVERAGE` (0.9) and the coverage gate needs a decision first.
+- [x] **HNX symbols merged into HOSE, first HOSE session 2026-12-28** (done 2026-12-28; VNDirect lists 711 stocks on HOSE, none on HNX) ([phase-8-long-term-selection.md](phase-8-long-term-selection.md), "What the system has"): `data/hose_symbols.csv` has 711 symbols (299 from HNX, 6 new HOSE listings) and migration `0013` seeds the 305 new ones from 2024-01-02 (user, 2026-12-28). `MIN_COVERAGE` stays 0.9: asked for one session, a symbol DNSE has no bar for falls back to VNDirect, which gives a bar of volume 0 (711 of 711 on 2026-12-28).
+- [ ] **A long catch-up can store nothing** (found 2026-12-28): the source fallback is per request, not per day, so over a long span the symbols that trade rarely lack bars (86 to 89% of the 711 on the normal sessions of 2026-12-18..28; 94 and 95% over two sessions), and `refill` needs one session at `MIN_COVERAGE` to start.
+- [x] **HNX history and the one-day limit** (found and closed 2026-12-28, user): HNX's band was 10%, so real one-day changes of the 299 stocks were read as ex-rights dates and 38.8% of the 20-session windows of the liquid ones were dropped, mostly the strong ones. `libs/decision/band.py` now gives the limit by symbol and day: 10.5% for them before 2026-12-28, 7.5% for everything else; the outcomes (SQL and Python), the panel's inputs (their ceiling days too) and the report's index use it. Not changed: the at-floor count of `libs/decision/exit_rule.py` keeps HOSE's 7% for every day.
+
+## Dependencies
+
+- [ ] **Remove the audit exception for `lightgbm`** (user, 2026-12-28): `.github/workflows/ci.yml` ignores CVE-2026-92786 (`lightgbm` up to 4.7.0, the newest version, no fix out). It needs a crafted model file and SHAP values; the repo trains its models in the run and does neither. When a fixed version is out, upgrade and drop `--ignore-vuln`. Until then, load no `lightgbm` model file from outside.
 
 ## Phase 2
 
